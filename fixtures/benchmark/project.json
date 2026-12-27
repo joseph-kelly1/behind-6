@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "revision": 1,
+  "name": "Fictional benchmark match",
+  "sets": [
+    {
+      "id": "synthetic-set",
+      "name": "Synthetic set",
+      "rallies": [
+        {"id": "rally-ace", "start": 0.5, "end": 1.0, "confirmed": true, "cause": "ace"},
+        {"id": "rally-b", "start": 3.0, "end": 5.0, "confirmed": true},
+        {"id": "rally-c", "start": 7.0, "end": 9.0, "confirmed": true},
+        {"id": "rally-d", "start": 11.0, "end": 11.5, "confirmed": true},
+        {"id": "rally-e", "start": 13.0, "end": 14.0, "confirmed": true}
+      ]
+    }
+  ]
+}
