@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import pytest
 
-from vision.media import calibrate, make_sample, prepare, render, suggest
+from vision.media import SAMPLE_WINDOWS, _ball_position, calibrate, make_sample, prepare, render, suggest
 
 
 CORNERS = [[100.0, 950.0], [1720.0, 950.0], [1250.0, 240.0], [570.0, 240.0]]
@@ -125,19 +125,33 @@ def test_make_sample_writes_playable_sixty_second_clip(tmp_path):
     assert audio_samples > 16000
     first, mid, last = frames[0], frames[len(frames) // 2], frames[-1]
     assert first.shape[0] >= 240 and first.shape[1] >= 320
-    clock = (slice(50, 90), slice(40, 220))
-    assert np.mean(np.abs(frames[30][clock].astype(np.int16) - frames[300][clock].astype(np.int16))) > 2.0
-    def ball_pixels(frame):
-        court = frame[140:500, 80:880]
-        return int(np.count_nonzero(np.all(court >= 230, axis=2)))
+    clock = (slice(510, 536), slice(16, 140))
+    assert np.mean(np.abs(frames[30][clock].astype(np.int16) - frames[300][clock].astype(np.int16))) > 1.0
+
+    def ball_pixels(frame, seconds):
+        position = _ball_position(seconds)
+        if position is None:
+            return 0
+        x, y = position
+        patch = frame[max(0, y - 16) : y + 16, max(0, x - 16) : x + 16]
+        return int(np.count_nonzero(np.all(patch >= 220, axis=2)))
 
     rally_hits = 0
-    for start in (2.0, 8.0, 14.0, 20.0, 26.0, 32.0, 38.0, 44.0, 50.0, 56.0):
-        if ball_pixels(frames[int((start + 1.0) * 30)]) > ball_pixels(frames[int((start - 0.6) * 30)]) + 20:
+    for start, _end in SAMPLE_WINDOWS:
+        rally_t = start + 1.0
+        dead_t = start - 0.6
+        if ball_pixels(frames[int(rally_t * 30)], rally_t) > ball_pixels(frames[int(dead_t * 30)], rally_t) + 20:
             rally_hits += 1
     assert rally_hits == 10
-    assert np.mean(np.abs(first.astype(np.int16) - last.astype(np.int16))) > 1.0
-    assert np.mean(np.abs(mid.astype(np.int16) - last.astype(np.int16))) > 0.5
+    rally_frame = frames[int(3.0 * 30)]
+    dead_frame = frames[int(6.5 * 30)]
+    rally_ball = _ball_position(3.0)
+    patch = (
+        slice(rally_ball[1] - 16, rally_ball[1] + 16),
+        slice(rally_ball[0] - 16, rally_ball[0] + 16),
+    )
+    assert np.mean(np.abs(rally_frame[patch].astype(np.int16) - dead_frame[patch].astype(np.int16))) > 8.0
+    assert np.mean(np.abs(first[clock].astype(np.int16) - last[clock].astype(np.int16))) > 1.0
 
 
 def test_prepare_preserves_vfr_times_and_audio(tmp_path):
@@ -197,6 +211,22 @@ def test_suggest_maps_csv_and_manifest_onto_vfr_times(tmp_path):
     from_seconds = suggest(tmp_path / "unused.mp4", times, duration, seconds_json)
     assert from_seconds[0]["start"] == 2.0
     assert from_seconds[1]["end"] == 12.0
+
+
+def test_sample_detector_finds_ten_separate_rallies(tmp_path):
+    source = tmp_path / "sample.mp4"
+    playback = tmp_path / "playback.mp4"
+    make_sample(source)
+    info = prepare(source, playback)
+    intervals = suggest(source, info["times"], info["duration"], None)
+    assert len(intervals) == 10
+    for interval, (start, end) in zip(intervals, SAMPLE_WINDOWS):
+        assert interval["end"] > interval["start"]
+        assert interval["start"] < end and interval["end"] > start
+        assert abs(interval["start"] - start) < 1.0
+        assert interval["end"] <= end + 0.2
+    for earlier, later in zip(intervals, intervals[1:]):
+        assert later["start"] - earlier["end"] > 1.5
 
 
 def test_suggest_runs_local_detector(tmp_path):

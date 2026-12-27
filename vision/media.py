@@ -28,6 +28,7 @@ _SAMPLE_HEIGHT = 540
 _SAMPLE_RATE = 16000
 _RALLY_STARTS = tuple(2.0 + 6.0 * i for i in range(10))
 _RALLY_LENGTH = 3.4
+SAMPLE_WINDOWS = tuple((start, start + _RALLY_LENGTH) for start in _RALLY_STARTS)
 _COURT_CORNERS = np.float32([[50, 475], [910, 475], [700, 130], [260, 130]])
 
 
@@ -419,31 +420,16 @@ def _draw_sample_frame(seconds):
         cv2.line(image, _as_point(left), _as_point(right), (220, 220, 220), 1)
     ball = _ball_position(seconds)
     if ball is not None:
-        cv2.circle(image, ball, 11, (250, 250, 250), -1)
-        cv2.circle(image, ball, 11, (40, 40, 40), 2)
-        cv2.circle(image, (ball[0] + 18, ball[1] - 10), 4, (30, 30, 220), -1)
-    marker_x = int(40 + (seconds / _SAMPLE_SECONDS) * (_SAMPLE_WIDTH - 80))
-    cv2.rectangle(image, (40, 24), (_SAMPLE_WIDTH - 40, 40), (20, 20, 20), -1)
-    cv2.rectangle(image, (40, 24), (marker_x, 40), (40, 200, 255), -1)
+        cv2.circle(image, ball, 12, (250, 250, 250), -1)
+        cv2.circle(image, ball, 12, (35, 35, 35), 2)
+    # Keep the clock dark and off the court so the ball model does not treat it as play.
     cv2.putText(
         image,
         f"{seconds:05.2f}s",
-        (40, 78),
+        (20, 528),
         cv2.FONT_HERSHEY_SIMPLEX,
-        1.1,
-        (255, 255, 255),
-        2,
-        cv2.LINE_AA,
-    )
-    rally = _rally_index(seconds)
-    label = f"point {rally}" if rally else "dead ball"
-    cv2.putText(
-        image,
-        label,
-        (40, 112),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.8,
-        (230, 230, 230),
+        0.7,
+        (70, 130, 80),
         2,
         cv2.LINE_AA,
     )
