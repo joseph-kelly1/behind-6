@@ -1,0 +1,64 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Behind 6 | Court and team settings prototype</title><style>
+:root{--font-sans:ui-sans-serif,system-ui,sans-serif;--foreground:#122a31;--background:white;--border:#c6d4d6;--muted:#eef3f3;--muted-foreground:#4e6469;--chart-2:#007f68;color-scheme:light}html{max-width:900px;margin:clamp(10px,3vw,32px) auto;padding:0 14px}
+@media(prefers-color-scheme:dark){:root{--foreground:#f4f8f8;--background:#0d1c23;--border:#43555d;--muted:#1d333d;--muted-foreground:#acbec7;color-scheme:dark}}html{background:var(--background)}
+
+*{box-sizing:border-box}body{font:14px var(--font-sans);color:var(--foreground);margin:0;line-height:1.45}button,select,input{font:inherit;color:inherit;cursor:pointer}button,select{background:none;border:1px solid var(--border);padding:7px 11px;border-radius:8px}button:hover,select:hover{background:var(--muted)}select{background:var(--background);font-size:13px}header,.row,nav,.switch{display:flex;align-items:center;justify-content:space-between;gap:8px}header{margin-bottom:14px}strong{font-weight:600}h2{margin:0;font-size:18px;letter-spacing:-.4px}small,p{color:var(--muted-foreground);font-size:12px;margin:0}nav{gap:2px;border-radius:9px;padding:3px;background:var(--muted)}nav button{font-weight:500;padding:5px 10px;border:0;font-size:13px;white-space:nowrap}nav button[aria-pressed=true]{background:var(--background);box-shadow:0 1px 3px #0002;color:var(--foreground)}nav button[aria-pressed=false]{color:var(--muted-foreground)}#panel{margin-top:11px}#diagram{width:100%;display:block;border-radius:12px;overflow:hidden;touch-action:manipulation}svg text{font-family:var(--font-sans)}.shot{cursor:pointer}.shot:focus-visible{outline:2px solid white}.legend{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.legend button{display:flex;align-items:center;gap:6px;font-size:12px;padding:5px 9px}.legend button[aria-pressed=true]{border-color:var(--foreground);background:var(--muted)}.swatch{box-shadow:0 0 0 1px #ffffff50;height:10px;width:10px;border-radius:50%;background:var(--ink)}#detail{padding:11px 0;border-top:1px solid var(--border);min-height:65px}#detail .row{justify-content:flex-start}.sp{margin-left:auto}.hint{font-size:12px;color:var(--muted-foreground);margin:4px 0}.switch{padding:11px 0;border-bottom:1px solid var(--border)}.switch span{display:block;font-size:12px;color:var(--muted-foreground)}input[type=checkbox]{appearance:none;flex:none;width:35px;height:21px;border-radius:15px;background:var(--border);position:relative}input[type=checkbox]:before{content:"";position:absolute;top:3px;left:3px;border-radius:50%;width:15px;height:15px;background:white;box-shadow:0 1px 2px #0002}input:checked{background:var(--chart-2)}input:checked:before{left:17px}input:disabled{opacity:.45;cursor:default}input[type=number]{width:76px;border-radius:6px;padding:6px;border:1px solid var(--border);background:var(--background)}.sub{margin:16px 0 3px;font-weight:600}.note{font-size:12px;margin:12px 0;color:var(--muted-foreground)}[hidden]{display:none!important}@media(max-width:510px){header{flex-wrap:wrap;margin-bottom:10px}.row,nav{gap:4px}nav button{font-size:12px;padding:6px 8px}.legend{gap:4px}.legend button{padding:5px 6px;gap:4px}#player{max-width:40%}h2{font-size:16px}.hint{font-size:11px}}
+</style>
+<header><div><h2 id="title">Attack paths</h2><small>Behind 6 · Sample match</small></div><nav><button id="film" aria-pressed="true">Court</button><button id="admin" aria-pressed="false">Team settings</button></nav></header>
+<main id="court">
+<div class="row"><nav><button id="us" aria-pressed="true">Our attacks</button><button id="them" aria-pressed="false">Their attacks</button></nav><select id="player" aria-label="Filter by hitter"></select></div>
+<div id="panel"><svg id="diagram" xmlns="http://www.w3.org/2000/svg" aria-label="Illustrative paths drawn on a volleyball court" role="group"></svg></div>
+<div class="legend" id="legend"></div>
+<div id="detail" aria-live="polite"></div>
+</main>
+<section id="settings" hidden>
+<strong>Team admin preview</strong><p>Settings reset on reload. This prototype uses sample data and makes no network requests.</p>
+<div class="sub">Local analysis</div><p>These tools run on the team's computer. Each one works without a provider key.</p>
+<div id="free"></div>
+<div class="sub">Paid AI</div>
+<label class="switch"><div>Allow provider requests<span>Allow only the selected tools below to use the team's provider key.</span></div><input id="allow" type="checkbox"></label>
+<div id="paid"></div>
+<label class="switch"><div>Maximum spend per match<span>Queue remaining plays for manual review at the limit.</span></div><div style="display:flex;gap:4px;align-items:center">$<input id="budget" type="number" aria-label="Match limit in US dollars" value="0.50" step="0.10" min="0"></div></label>
+<p id="policy" class="note" aria-live="polite"></p>
+</section>
+<script>
+const el=id=>document.getElementById(id),press=(id,t)=>el(id).setAttribute('aria-pressed',String(t))
+let other=false, choice='All', picked=-1
+const colors={Kill:'#007151',Dug:'#184fc7',Error:'#c6321f',Blocked:'#82259d'}
+const samples=[
+[14,6,283,81,542,282,'Kill'],[14,9,289,76,594,95,'Kill'],[7,11,294,182,560,108,'Dug'],[14,13,295,85,600,272,'Kill'],[11,15,289,301,491,123,'Kill'],[7,18,298,190,650,210,'Error'],[14,21,281,68,469,182,'Dug'],[11,24,298,295,617,301,'Kill'],[14,27,278,95,585,233,'Dug'],[7,29,295,168,415,238,'Kill'],[14,31,292,81,558,342,'Error'],[11,32,275,291,282,220,'Blocked',337,260], [14,34,286,75,398,116,'Kill'],[11,36,293,292,585,145,'Dug'],[14,39,283,69,566,253,'Kill']]
+const rivals=[[8,1,385,287,99,105,'Kill'],[8,4,389,302,156,117,'Kill'],[3,7,396,154,119,281,'Dug'],[8,8,382,285,135,83,'Kill'],[12,10,391,68,216,267,'Dug'],[12,14,386,83,83,314,'Kill'],[3,17,381,184,218,99,'Kill'],[8,22,390,305,218,211,'Dug'],[12,23,385,78,155,39,'Error'],[8,25,379,278,86,154,'Kill'],[3,28,382,183,396,211,'Blocked',343,177],[12,30,385,92,41,119,'Error'],[8,33,393,299,76,289,'Dug'],[3,37,389,160,254,176,'Kill']]
+const data=()=>other?rivals:samples
+function populate(){el('player').innerHTML='<option value="0">All hitters</option>'+[...new Set(data().map(d=>d[0]))].map(x=>'<option value="'+x+'">Hitter #'+x+'</option>').join('')}
+const mobile=matchMedia('(max-width:510px)')
+function draw(){
+const narrow=mobile.matches,svg=el('diagram'),d=data(),p=+el('player').value
+const shown=d.map((v,i)=>i).filter(i=>!p||p===d[i][0]),ids=shown.filter(i=>choice==='All'||choice===d[i][6])
+svg.setAttribute('viewBox',narrow?'0 0 380 680':'0 0 680 380')
+let s='<defs><pattern id="wood" width="150" height="48" patternUnits="userSpaceOnUse"><rect width="150" height="48" fill="#f3cf98"/><path d="M0 8H150M0 29H150" stroke="#fff0cf" opacity=".35" stroke-width="10"/><path d="M0 0H150M0 12H150M0 24H150M0 36H150M30 0v12M100 12v12M13 24v12M78 36v12" stroke="#ac733e" opacity=".2" stroke-width=".8"/></pattern></defs><rect width="100%" height="100%" fill="#14575c"/><g transform="'+(narrow?'translate(0 680) rotate(-90)':'')+'"><rect x="70" y="55" width="540" height="270" fill="url(#wood)" stroke="white" stroke-width="3"/><path d="M250 55V325M430 55V325M340 55V325" stroke="#fffdf4" stroke-width="3"/><path d="M340 42V338" stroke="#143439" stroke-width="6"/><path d="M340 42V338" stroke="#f4f8fa" stroke-dasharray="2 4" stroke-width="2"/>'
+for(let y of [42,338])s+='<circle cx="340" cy="'+y+'" r="5" fill="#fff" stroke="#143439" stroke-width="2"/>'
+if(!narrow) s+='<g text-anchor="middle" letter-spacing="2" fill="white" font-size="12" font-weight="600"><text x="205" y="31">OUR TEAM</text><text x="475" y="31">OPPONENT</text></g>'
+let order=ids.filter(i=>i!==picked);if(ids.includes(picked))order.push(picked)
+for(let i of order){
+let [no,r,x,y,x2,y2,t,bx,by]=d[i],a=Math.atan2(y2-(by||y),x2-(bx||x))*180/Math.PI,ink=colors[t],path='M'+x+' '+y+(bx?' L'+bx+' '+by:'')+' L'+x2+' '+y2,active=i===picked
+s+='<g class="shot" tabindex="0" role="button" aria-label="Rally '+r+', hitter '+no+', '+t+'" data-id="'+i+'" opacity="'+(picked<0||active?1:.16)+'"><path d="'+path+'" stroke="transparent" stroke-width="14" fill="none"/><path d="'+path+'" stroke="white" opacity=".65" fill="none" stroke-width="4.6"/><path d="'+path+'" stroke="'+ink+'" stroke-linejoin="round" fill="none" stroke-width="'+(active?3.8:2.5)+'"/><circle cx="'+x+'" cy="'+y+'" r="4.5" stroke="'+ink+'" stroke-width="2.3" fill="white"/><path transform="translate('+x2+' '+y2+') rotate('+a+')" d="M0 0L-11 -5L-9 0L-11 5Z" fill="'+ink+'" stroke="'+ink+'"/>'+(bx?'<circle cx="'+bx+'" cy="'+by+'" r="4" fill="'+ink+'"/>':'')+(active?'<circle cx="'+x2+'" cy="'+y2+'" r="9" stroke="'+ink+'" stroke-width="2" fill="none"/>':'')+'</g>'
+}
+s+='</g>'
+if(narrow)s+='<g fill="white" letter-spacing="2" font-size="14" font-weight="600" text-anchor="middle"><text x="190" y="28">OPPONENT</text><text x="190" y="662">OUR TEAM</text></g>'
+svg.innerHTML=s
+el('legend').innerHTML=['All',...Object.keys(colors)].map(v=>'<button aria-pressed="'+(choice===v)+'" data-kind="'+v+'">'+(v==='All'?'':'<span class="swatch" style="--ink:'+colors[v]+'"></span>')+v+' '+shown.filter(i=>v==='All'||d[i][6]===v).length+'</button>').join('')
+let h=el('detail')
+if(picked===-1){h.innerHTML='<strong>'+(ids.length?ids.length+' '+(ids.length===1?'attack':'attacks')+' shown':'No matching attacks')+'</strong><p class="hint">Open circles mark hits. Arrows end at the floor or next touch. Select a path to isolate the play.</p>'}
+else{let [number,r,,,,,t]=d[picked];h.innerHTML='<div class="row"><strong>Rally '+r+' · #'+number+' · '+t+'</strong><button class="sp" id="clear">Show all paths</button></div><p class="hint">'+({Kill:'The ball hit the floor on the defending side.',Dug:'The arrow ends where the defender dug the ball.',Blocked:'The block redirected the ball back onto the hitting team’s court.',Error:'The attack landed out of bounds.'}[t])+'</p>';el('clear').onclick=()=>{picked=-1;draw()}}
+}
+function select(e){let shot=e.target.closest('.shot');if(shot){let i=+shot.dataset.id;picked=picked===i?-1:i;draw()}}
+el('diagram').onclick=select;el('diagram').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(e)}}
+el('legend').onclick=e=>{let b=e.target.closest('button');if(b){choice=b.dataset.kind;picked=-1;draw()}}
+for(let id of ['us','them'])el(id).onclick=()=>{other=id==='them';press('us',!other);press('them',other);picked=-1;choice='All';populate();draw()}
+el('player').onchange=()=>{choice='All';picked=-1;draw()};mobile.onchange=draw
+for(let id of ['film','admin'])el(id).onclick=()=>{let a=id==='admin';el('court').hidden=a;el('settings').hidden=!a;press('film',!a);press('admin',a);el('title').textContent=a?'Analysis controls':'Attack paths'}
+for(let [id,list] of [['free',['Find rallies','Track players','Track ball paths','Suggest player numbers','Classify contacts']],['paid',['Review uncertain contacts using short clips','Read unclear jersey numbers using images','Write match summaries using stats only']]])el(id).innerHTML=list.map((name,i)=>'<label class="switch">'+name+'<input type="checkbox" '+(id==='free'?'checked':'')+'></label>').join('')
+function policy(){let on=el('allow').checked;let n=0;document.querySelectorAll('#paid input').forEach(x=>{x.disabled=!on;n+=x.checked?1:0});el('budget').disabled=!on;el('policy').textContent=on&&n&&+el('budget').value>0?n+' paid '+(n===1?'tool':'tools')+' enabled in this preview.':'No paid calls enabled. Manual tagging, stats and video exports stay available.'}
+el('settings').oninput=policy;policy();populate();draw()
+</script></html>
