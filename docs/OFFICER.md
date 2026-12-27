@@ -91,14 +91,14 @@ Deleting a playback copy never deletes the original. If the original is missing,
 
 ## Handoff to the next officer
 
-1. Finish the score check and mark each reviewed set complete.
-2. Download `GET /api/export.csv` and compare the totals with the scorebook.
-3. Download `GET /api/backup?includeMedia=true` and copy the ZIP to the incoming officer's computer.
-4. On a clean install, start the app, complete club setup if needed, then `POST /api/restore` with the ZIP and the current revision.
-5. Open a late rally and confirm the film seeks to the tagged contact.
-6. Confirm scores, timestamps, grades and court links match the outgoing copy.
-7. Incoming officers should add their own admin login. Do not copy password hashes or session cookies. Those values are not in the backup.
-8. After the restore check, the outgoing officer can revoke old access.
+1. Finish the score check and mark each reviewed set complete. Wait for the saved revision in the footer.
+2. Export the report as CSV. Compare it with the scorebook and note one late contact time.
+3. In Backup, check "Include media in the ZIP" and choose "Download backup ZIP". This archive covers the active match and its history. Export the season separately in Season. Keep both files private.
+4. On a [clean install](INSTALL.md), have the incoming officer create their own admin account in Team. In Backup, acknowledge the replacement and select the archive under "Restore backup ZIP".
+5. In Season, restore the season file into the empty season. Check the tournament names, match count and player totals. The season file carries no film. Keep an archive with media for each match you want to reopen.
+6. Open the late rally in Review. Check the film time, scores, grades and court links against the outgoing copy. Download the CSV again and compare the totals.
+7. Check the destination members and analysis settings. The match archive and season file exclude logins, analysis settings and provider permissions. Keep the destination's provider tools off unless the incoming officer wants to run a simulation.
+8. After the restore check, transfer ownership if needed and revoke old access.
 
 If the incoming computer already has a club, restore into that club as an admin. Do not unpack the ZIP by hand into another club's data folder.
 
@@ -108,4 +108,4 @@ Turn ball detection and rally suggestions off on the policy page, or leave them 
 
 ## Limits
 
-The first club pilot runs on one computer. It does not track substitutions or liberos. It does not send film to an external service. Treat every backup ZIP as private team data.
+The first club pilot runs on one computer. It does not track substitutions or liberos. Tracking uses local observations and leaves match totals unchanged. Providers simulates checks and charges on the club computer. No film leaves the app through these tools.
