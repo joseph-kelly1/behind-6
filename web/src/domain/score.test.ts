@@ -69,4 +69,45 @@ describe('score and rotation', () => {
     expect(scored.rows[0]).toMatchObject({ homeScore: 0, awayScore: 0, server: 'home', homeRotation: 1 })
     expect(scored.homeScore + scored.awayScore).toBe(10)
   })
+
+  it('keeps a 12 to 12 side out on the receiving rotation before the point', () => {
+    const winners: Array<MatchSet['rallies'][number]['winner']> = []
+    for (let i = 0; i < 12; i += 1) {
+      winners.push('home', 'away')
+    }
+    const set = tinySet([...winners, 'home'])
+    set.firstServer = 'away'
+    set.homeRotation = 4
+    const scored = scoreSet(set)
+    const last = scored.rows.at(-1)
+    expect(last).toMatchObject({ homeScore: 12, awayScore: 12, server: 'away', homeRotation: 4 })
+    expect(scored.homeScore).toBe(13)
+    expect(scored.awayScore).toBe(12)
+    expect(scored.homeRotation).toBe(5)
+  })
+
+  it('does not apply substitution or libero changes to occupants or rotation', () => {
+    const set = tinySet(['home'])
+    set.changes = [
+      { id: 'sub-1', rallyId: 'r1', kind: 'substitution', team: 'home', slot: 1, playerId: 'h7' },
+      { id: 'lib-1', rallyId: 'r1', kind: 'libero', team: 'home', slot: 5, playerId: 'h7' },
+    ]
+    const scored = scoreSet(set)
+    expect(scored.rows[0]?.homeLineup[0]).toBe(set.homeLineup[0])
+    expect(scored.rows[0]?.homeRotation).toBe(1)
+    expect(scored.homeScore).toBe(1)
+  })
+
+  it('toggles near on a switch and flags a checkpoint mismatch', () => {
+    const set = tinySet(['home', 'home'])
+    set.changes = [
+      { id: 'sw-1', rallyId: 'r2', kind: 'switch' },
+      { id: 'cp-1', rallyId: 'r2', kind: 'checkpoint', homeScore: 4, awayScore: 0 },
+    ]
+    const scored = scoreSet(set)
+    expect(scored.rows[0]?.near).toBe('home')
+    expect(scored.rows[1]?.near).toBe('away')
+    expect(scored.conflicts[0]).toMatch(/Checkpoint before rally r2/)
+    expect(scored.rows[1]).toMatchObject({ homeScore: 4, awayScore: 0 })
+  })
 })
