@@ -1,6 +1,6 @@
 -r starter/requirements.txt
-fastapi
-uvicorn
-httpx
-python-multipart
-av
+fastapi==0.168.5
+uvicorn==0.58.0
+httpx==0.29.0
+python-multipart==0.0.37
+av==19.1.0

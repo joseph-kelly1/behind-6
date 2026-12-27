@@ -4,7 +4,22 @@ version = "0.1.0"
 description = "Local volleyball film and statistics for indoor teams"
 requires-python = ">=3.13"
 readme = "README.md"
+dependencies = [
+    "numpy==2.5.5",
+    "onnxruntime==1.32.0",
+    "opencv-python-headless==5.1.0.95",
+    "imageio-ffmpeg==0.8.2",
+    "pytest==9.2.0",
+    "fastapi==0.168.5",
+    "uvicorn==0.58.0",
+    "httpx==0.29.0",
+    "python-multipart==0.0.37",
+    "av==19.1.0",
+]
+
+[tool.uv]
+package = false
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
-testpaths = ["scoring", "server"]
+testpaths = ["scoring", "server", "fixtures"]
