@@ -6,13 +6,13 @@ import argparse
 import json
 import math
 import sys
-import tempfile
 from pathlib import Path
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from vision.media import prepare, suggest
+from server.vision_bridge import probe_timing
+from vision.media import suggest
 
 RECOVERY_THRESHOLD = 0.98
 SHORT_ACE_SECONDS = 1.0
@@ -152,10 +152,9 @@ def evaluate(project_path: Path, set_id: str, proposal_path: Path | None, film: 
             raise ValueError("proposal JSON is required without film")
         proposals = proposal_intervals(load_json(proposal_path))
     else:
-        with tempfile.TemporaryDirectory(prefix="behind6-benchmark-") as temp_dir:
-            info = prepare(film, Path(temp_dir) / "playback.mp4")
-            raw_proposals = suggest(film, info["times"], info["duration"], proposal_path)
-            proposals = proposal_intervals(raw_proposals)
+        info = probe_timing(film)
+        raw_proposals = suggest(film, info["times"], info["duration"], proposal_path)
+        proposals = proposal_intervals(raw_proposals)
     return score(labels, proposals, camera=camera, venue=venue)
 
 

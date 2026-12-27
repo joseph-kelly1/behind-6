@@ -97,13 +97,13 @@ def test_interval_json_accepts_project_style_wrapper():
     assert proposal_intervals(data) == [{"id": "1", "start": 1.0, "end": 2.0}]
 
 
-def test_film_without_proposal_runs_tracker_and_normalizes_results(tmp_path, monkeypatch):
+def test_film_without_proposal_uses_source_timing_and_runs_tracker(tmp_path, monkeypatch):
     project_path = FIXTURES / "project.json"
     film_path = tmp_path / "fictional.mp4"
     film_path.touch()
     called = {}
 
-    def fake_prepare(source, playback):
+    def fake_probe(source):
         called["source"] = source
         return {"times": [0.0, 2.0], "duration": 4.0}
 
@@ -113,10 +113,11 @@ def test_film_without_proposal_runs_tracker_and_normalizes_results(tmp_path, mon
         assert duration == 4.0
         return [{"start": 11.0, "end": 11.5}]
 
-    monkeypatch.setattr(rally_benchmark, "prepare", fake_prepare)
+    monkeypatch.setattr(rally_benchmark, "probe_timing", fake_probe)
     monkeypatch.setattr(rally_benchmark, "suggest", fake_suggest)
     report = evaluate(project_path, "synthetic-set", None, film_path, "end line", "fictional gym")
     assert called["proposal"] is None
+    assert called["source"] == film_path
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["fictional.mp4"]
     assert report["recoveredRallies"] == 1
     assert report["proposedIntervals"] == 1
-

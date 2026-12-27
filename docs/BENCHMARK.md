@@ -25,6 +25,8 @@ From the repository root, run:
 
 The fixture contains five reviewed rallies and six proposals. The measured result is one recovered rally out of five, or 20 percent, so the decision is `fail` against 98 percent. The output identifies one merged proposal, one split rally, one exact duplicate, three truncated labels, one extra proposal, and one label with no overlap. Its one short ace is not recovered.
 
+The [sample detector check](SAMPLE-CHECK.md) records the measured result for the generated ten rally sample.
+
 ## Scoring rules
 
 Intervals use half open boundaries. A proposal ending exactly when a rally starts, or starting exactly when a rally ends, does not overlap that rally. The command counts a rally as recovered only when exactly one proposal overlaps it, that proposal fully covers both labeled endpoints, and the proposal overlaps exactly one labeled rally. A long interval across multiple rallies, two fragments for one rally, duplicated proposals, or a partial interval cannot recover a rally.
