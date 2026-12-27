@@ -4,15 +4,20 @@ The season view stores reviewed match projects in the club database. It does not
 
 ## Import matches
 
-Choose a tournament name and select one or more project JSON files. Each file must pass the same project validation as a saved match. The import records only confirmed plays in the verified stat totals. Incomplete sets still show their current score and carry an incomplete label.
+1. Open Season. Enter a tournament name, then choose the two [sample project files](#sample-projects) under "Project JSON files".
+2. Choose "Import matches". Check that the report lists two matches. Repeat the import with the same files and tournament. Both matches should stay unchanged.
+3. Choose "All tournaments" to see the season totals. A partial match still shows its score. Only complete sets contribute to the point totals above the table. Player totals use confirmed plays.
+4. Choose "Export season bundle" before handing the season to another officer. Restoring a bundle replaces every tournament in the destination season. Keep a separate [match backup with media](OFFICER.md#handoff-to-the-next-officer) for playback.
 
-The server identifies a match by its supplied `matchKey`. If the caller leaves it out, the server uses a stable hash of the project. Reimporting the same match updates its stored snapshot. An unchanged reimport is skipped. The active project can be included with `updateCurrentProject`; the server keeps one `current-project` entry and replaces it on later updates.
+The file picker identifies projects by their contents. A changed file can create another match. To update an existing match through the API, supply the same `matchKey` on every import. The "Include saved current project" checkbox updates a single `current-project` entry. Save the active match first. The server also uses that entry when an imported file matches the saved project.
 
 Imported projects never replace the active project or copy media. A club member with edit access can import matches. A club's season data lives in the same per-club SQLite database as its project.
 
 ## Player identity
 
-The server keeps players separate by default. A shared name or jersey number does not prove that two records represent the same person. Set `identityId` to a stable club player ID on reviewed project rosters, or send an explicit alias when importing. Alias keys use `matchKey:side:playerId`, such as `game-a:home:h2`. Alias values are the canonical player IDs. The report merges only records that share an explicit identity.
+The server keeps players separate by default. A shared name or jersey number does not prove that two records represent the same person. Open "Link player records", check the match and team, choose the matching player and save the links. To undo a link, choose "Keep separate" and save again.
+
+For imports through the API, set `identityId` to a stable club player ID on reviewed project rosters or send an explicit alias. Alias keys use `matchKey:side:playerId`, such as `game-a:home:h2`. Use a shared player ID as the value to merge records, or `null` to remove an alias.
 
 Unknown contacts remain in the unknown player row for their team. The report does not assign them to a named player. Home and away records remain separate even when both rosters use the same local player ID.
 
