@@ -51,6 +51,11 @@ def test_fixture_analysis_uses_observations_and_keeps_labels_out(tmp_path):
         "precision": 1.0, "coverage": 1.0, "misses": 0,
     }
     assert result["evaluation"]["perSkill"]["block"]["misses"] == 1
+    assert result["identityEvaluation"] == {
+        "labeledTracks": 2, "identified": 2, "truePositive": 2, "falsePositive": 0,
+        "precision": 1.0, "coverage": 1.0, "misses": 0,
+    }
+    assert all("truthPlayerId" not in track for track in result["tracks"])
 
 
 def test_labels_do_not_change_suggestions_and_switches_apply_before_work(tmp_path):
@@ -86,6 +91,28 @@ def test_conflicting_votes_follow_lineup_and_report_obstruction_reset(tmp_path):
     assert result["evaluation"]["perSkill"]["serve"]["misses"] == 1
 
 
+def test_equal_jersey_votes_stay_unknown_and_unlabeled_identity_is_unavailable(tmp_path):
+    http = client(tmp_path, role="admin")
+    http.patch("/api/tracking/settings", json={"enabled": {"playerTracking": True, "jerseyReading": True}})
+    fixture = {
+        "lineup": [{"id": "p1", "jersey": "7"}, {"id": "p2", "jersey": "8"}],
+        "frames": [
+            {"time": 0, "detections": [{"box": [0, 0, 20, 20], "jersey": "7", "jerseyConfidence": .8, "truthPlayerId": "p1"}]},
+            {"time": .1, "detections": [{"box": [1, 0, 21, 20], "jersey": "8", "jerseyConfidence": .8, "truthPlayerId": "p1"}]},
+        ],
+        "events": [], "labels": [],
+    }
+    result = http.post("/api/tracking/evaluate", json=fixture).json()
+    assert result["tracks"][0]["jersey"] is None
+    assert result["identityEvaluation"]["precision"] is None
+    assert result["identityEvaluation"]["coverage"] == 0
+    fixture["frames"][0]["detections"][0].pop("truthPlayerId")
+    fixture["frames"][1]["detections"][0].pop("truthPlayerId")
+    result = http.post("/api/tracking/evaluate", json=fixture).json()
+    assert result["identityEvaluation"]["precision"] is None
+    assert result["identityEvaluation"]["coverage"] is None
+
+
 def test_bad_inputs_return_400(tmp_path):
     http = client(tmp_path, role="admin")
     http.patch("/api/tracking/settings", json={"enabled": {"playerTracking": True}})
@@ -93,5 +120,7 @@ def test_bad_inputs_return_400(tmp_path):
                  {"frames": [{"detections": []}], "labels": ["bad"]}):
         assert http.post("/api/tracking/evaluate", json=body).status_code == 400
     assert http.post("/api/tracking/evaluate", content='{"frames":[{"detections":[{"box":[0,0,Infinity,1]}]}]}').status_code == 400
+    assert http.post("/api/tracking/evaluate", content='{"frames":[{"detections":[]}],"events":[{"id":"x","radius":NaN}]}').status_code == 400
+    assert http.post("/api/tracking/evaluate", json={"frames": [{"detections": []}], "events": [{"id": "x"}, {"id": "x"}]}).status_code == 400
     assert http.post("/api/tracking/evaluate", content="{").status_code == 400
     assert http.patch("/api/tracking/settings", content="{").status_code == 400

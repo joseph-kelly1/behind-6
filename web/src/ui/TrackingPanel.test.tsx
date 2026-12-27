@@ -20,6 +20,7 @@ describe('TrackingPanel', () => {
       if (path === '/api/tracking/fixtures') return json({ fixtures: [{ id: 'fictional-clean', frames: [], labels: [] }] })
       if (path === '/api/tracking/evaluate') return json({
         reviewOnly: true, tracks: [], resets: [], suggestions: [], notices: [],
+        identityEvaluation: { labeledTracks: 0, identified: 0, truePositive: 0, falsePositive: 0, precision: null, coverage: null, misses: 0 },
         evaluation: { perSkill: { attack: { suggested: 1, truePositive: 1, falsePositive: 0, labeledEvents: 1, precision: 1, coverage: 1, misses: 0 } } },
       })
       return json({}, 404)
@@ -33,6 +34,9 @@ describe('TrackingPanel', () => {
     expect(await screen.findByRole('heading', { name: 'Skill evaluation' })).toBeInTheDocument()
     expect(screen.getAllByText('100.0%')).toHaveLength(2)
     expect(fetcher).toHaveBeenCalledWith('/api/tracking/evaluate', expect.objectContaining({ method: 'POST' }))
+    await user.click(screen.getByText('Observation JSON input'))
+    await user.type(screen.getByLabelText('Observation data'), ' ')
+    expect(screen.queryByRole('heading', { name: 'Skill evaluation' })).not.toBeInTheDocument()
   })
 
   it('imports a JSON file and reports malformed pasted JSON', async () => {

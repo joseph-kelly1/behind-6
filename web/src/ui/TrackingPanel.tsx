@@ -13,6 +13,7 @@ export function TrackingPanel({ session, project, currentSet, dirty }: Props) {
   const [result, setResult] = useState<TrackingResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [running, setRunning] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const canAdmin = session.mode === 'local' || session.user?.role === 'admin'
@@ -28,6 +29,8 @@ export function TrackingPanel({ session, project, currentSet, dirty }: Props) {
   async function changeSwitch(key: keyof TrackingSwitches, value: boolean) {
     const next = { ...switches, [key]: value }
     setSwitches(next)
+    setResult(null)
+    setSaving(true)
     setError('')
     try {
       setSwitches(await saveTrackingSettings(next))
@@ -35,6 +38,8 @@ export function TrackingPanel({ session, project, currentSet, dirty }: Props) {
     } catch {
       setSwitches(switches)
       setError('Could not save tracking settings. An administrator can change these switches.')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -85,16 +90,19 @@ export function TrackingPanel({ session, project, currentSet, dirty }: Props) {
     {loading ? <p role="status">Loading tracking settings…</p> : <fieldset className="tracking-switches">
       <legend>Local analysis switches</legend>
       {([['playerTracking', 'Player tracking'], ['jerseyReading', 'Jersey reading'], ['skillSuggestions', 'Skill suggestions']] as const).map(([key, label]) =>
-        <label key={key}><input type="checkbox" checked={switches[key]} disabled={!canAdmin} onChange={(event) => void changeSwitch(key, event.target.checked)} />{label}</label>)}
+        <label key={key}><input type="checkbox" checked={switches[key]} disabled={!canAdmin || saving} onChange={(event) => void changeSwitch(key, event.target.checked)} />{label}</label>)}
       {!canAdmin ? <p className="hint">Ask a club administrator to change these switches.</p> : null}
       {switches.skillSuggestions && !switches.playerTracking ? <p role="status">Player tracking is off. Skill suggestions are unavailable.</p> : null}
     </fieldset>}
     <div className="row">
-      <label className="field">Observation JSON file<input aria-label="Observation JSON file" type="file" accept=".json,application/json" onChange={(event) => void importFile(event.target.files?.[0])} /></label>
-      <button type="button" onClick={() => void loadExample()}>Load fictional example</button>
+      <label className="field">Observation JSON file<input aria-label="Observation JSON file" type="file" accept=".json,application/json" disabled={saving} onChange={(event) => void importFile(event.target.files?.[0])} /></label>
+      <button type="button" disabled={saving} onClick={() => void loadExample()}>Load fictional example</button>
     </div>
-    <label className="field">Observation data<textarea aria-label="Observation data" rows={12} value={fixtureText} onChange={(event) => setFixtureText(event.target.value)} spellCheck={false} /></label>
-    <button type="button" className="primary" onClick={() => void run()} disabled={running || loading || !fixtureText.trim() || !switches.playerTracking || !Object.values(switches).some(Boolean)}>
+    <details className="tracking-input">
+      <summary>Observation JSON input</summary>
+      <label className="field">Observation data<textarea aria-label="Observation data" rows={12} disabled={saving} value={fixtureText} onChange={(event) => { setFixtureText(event.target.value); setResult(null) }} spellCheck={false} /></label>
+    </details>
+      <button type="button" className="primary" onClick={() => void run()} disabled={running || saving || loading || !fixtureText.trim() || !switches.playerTracking || !Object.values(switches).some(Boolean)}>
       {running ? 'Evaluating…' : 'Evaluate observations'}
     </button>
     {error ? <p className="banner error" role="alert">{error}</p> : null}
@@ -110,6 +118,13 @@ export function TrackingPanel({ session, project, currentSet, dirty }: Props) {
       <div className="tracking-table-wrap"><table><thead><tr><th>Skill</th><th>Suggested</th><th>True positive</th><th>False positive</th><th>Precision</th><th>Coverage</th><th>Misses</th></tr></thead><tbody>
         {SKILLS.map((skill) => { const row = result.evaluation.perSkill[skill]; return <tr key={skill}><th scope="row">{skill}</th><td>{row?.suggested ?? 0}</td><td>{row?.truePositive ?? 0}</td><td>{row?.falsePositive ?? 0}</td><td>{row?.precision == null ? 'Unavailable' : `${(row.precision * 100).toFixed(1)}%`}</td><td>{row?.coverage == null ? 'Unavailable' : `${(row.coverage * 100).toFixed(1)}%`}</td><td>{row?.misses ?? 0}</td></tr>})}
       </tbody></table></div>
+      <h3>Player identity evaluation</h3>
+      <p>{result.identityEvaluation.labeledTracks} labeled tracks. {result.identityEvaluation.misses} misses.</p>
+      <div className="tracking-table-wrap"><table><thead><tr><th>Labeled tracks</th><th>Identified</th><th>True positive</th><th>False positive</th><th>Precision</th><th>Coverage</th><th>Misses</th></tr></thead><tbody><tr>
+        <td>{result.identityEvaluation.labeledTracks}</td><td>{result.identityEvaluation.identified}</td><td>{result.identityEvaluation.truePositive}</td><td>{result.identityEvaluation.falsePositive}</td>
+        <td>{result.identityEvaluation.precision == null ? 'Unavailable' : `${(result.identityEvaluation.precision * 100).toFixed(1)}%`}</td>
+        <td>{result.identityEvaluation.coverage == null ? 'Unavailable' : `${(result.identityEvaluation.coverage * 100).toFixed(1)}%`}</td><td>{result.identityEvaluation.misses}</td>
+      </tr></tbody></table></div>
       <h3>Provisional suggestions</h3>
       {result.suggestions.length ? <ul>{result.suggestions.map((item, index) => <li key={`${item.eventId}-${index}`}>{item.skill}, player {item.playerId}, {item.time ?? 'time unknown'} s, confidence {(item.confidence * 100).toFixed(0)}%</li>)}</ul> : <p>No suggestions. Check the enabled switches and observation evidence.</p>}
       <p className="hint">{result.resets.length} track resets. Review all identity and skill suggestions before using them.</p>

@@ -321,6 +321,12 @@ label.field {
   font-family: ui-monospace, monospace;
 }
 
+.tracking-input summary {
+  cursor: pointer;
+  margin: 8px 0;
+  font-weight: 600;
+}
+
 .lineup-strip {
   display: grid;
   gap: 4px;

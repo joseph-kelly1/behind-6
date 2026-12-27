@@ -11,6 +11,7 @@ export type TrackingResponse = {
   resets: Array<{ frame: number; previousTrackId: number; newTrackId: number; reason: string }>
   suggestions: Array<{ eventId: string; skill: string; playerId: string; time: number; confidence: number; status: string }>
   evaluation: { perSkill: Record<string, { suggested: number; truePositive: number; falsePositive: number; labeledEvents: number; precision: number | null; coverage: number | null; misses: number }> }
+  identityEvaluation: { labeledTracks: number; identified: number; truePositive: number; falsePositive: number; precision: number | null; coverage: number | null; misses: number }
   notices?: string[]
   reviewOnly: true
 }
