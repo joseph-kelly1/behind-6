@@ -16,6 +16,8 @@ from server.ids import is_safe_id
 from server.store import CHUNK, ConflictError, Store
 from server import vision_bridge
 
+SIDES = {"home", "away"}
+
 ROOT = Path(__file__).resolve().parent.parent
 WEB_DIST = ROOT / "web" / "dist"
 
@@ -68,7 +70,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         set_obj = next((item for item in project.get("sets") or [] if item.get("id") == setId), None)
         if set_obj is None:
             raise HTTPException(status_code=404, detail="Unknown set")
-        walked = walk_set(set_obj)
+        walked = walk_set(set_obj, project)
         conceded = team_points_conceded(set_obj)
         return {
             "rows": walked["rows"],
@@ -77,6 +79,40 @@ def create_app(store: Store | None = None) -> FastAPI:
             "homePointsConceded": conceded["home"],
             "awayPointsConceded": conceded["away"],
             "stats": verified_stats(project, set_id=setId),
+        }
+
+    @app.get("/api/match-report")
+    def get_match_report(
+        setId: str | None = None,
+        rotationTeam: str = "home",
+        rotation: int | None = None,
+    ):
+        if rotationTeam not in SIDES:
+            raise HTTPException(status_code=400, detail="rotationTeam must be home or away")
+        if rotation is not None and rotation not in (1, 2, 3, 4, 5, 6):
+            raise HTTPException(status_code=400, detail="rotation must be 1 through 6")
+        project = current().get_project()
+        sets = list(project.get("sets") or [])
+        if setId is not None:
+            sets = [item for item in sets if item.get("id") == setId]
+            if not sets:
+                raise HTTPException(status_code=404, detail="Unknown set")
+        report_sets = []
+        for set_obj in sets:
+            walked = walk_set(set_obj, project)
+            report_sets.append(
+                {
+                    "id": set_obj.get("id"),
+                    "homeScore": walked["homeScore"],
+                    "awayScore": walked["awayScore"],
+                    "rows": walked["rows"],
+                    "conflicts": walked.get("conflicts") or [],
+                    "complete": bool(set_obj.get("complete")),
+                }
+            )
+        return {
+            "sets": report_sets,
+            "stats": _match_stats(project, setId, rotationTeam, rotation),
         }
 
     @app.post("/api/video")
@@ -218,6 +254,19 @@ def create_app(store: Store | None = None) -> FastAPI:
             }
 
     return app
+
+
+def _match_stats(project: dict, set_id: str | None, rotation_team: str, rotation: int | None):
+    try:
+        from scoring.match_stats import match_stats
+    except ImportError:
+        return None
+    return match_stats(
+        project,
+        set_id=set_id,
+        rotation_team=rotation_team,
+        rotation=rotation,
+    )
 
 
 def range_file(path: Path, request: Request, media_type: str):
