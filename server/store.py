@@ -20,7 +20,7 @@ CHUNK = 1024 * 1024
 
 
 class Store:
-    def __init__(self, data_dir: Path, sample_dir: Path | None = None):
+    def __init__(self, data_dir: Path, sample_dir: Path | None = None, seed_sample: bool = True):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.media_dir = self.data_dir / "media"
@@ -32,9 +32,11 @@ class Store:
         self.upload_dir.mkdir(exist_ok=True)
         self.sample_dir.mkdir(parents=True, exist_ok=True)
         self.db_path = self.data_dir / "app.sqlite"
+        self.seed_sample = seed_sample
         self._lock = threading.Lock()
         self._init_db()
-        self.ensure_sample()
+        if self.seed_sample:
+            self.ensure_sample()
 
     def connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, timeout=30)
