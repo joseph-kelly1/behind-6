@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import Response
+import tempfile
+from pathlib import Path
 
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import Response, StreamingResponse
+from starlette.background import BackgroundTask
+
+from server.transfer_archive import write_backup_zip
 from server.transfer_csv import build_export_csv
 
 SIDES = {"home", "away"}
@@ -39,4 +44,32 @@ def register_transfer_routes(app: FastAPI, resolve_store, require_access) -> Non
             content=body,
             media_type="text/csv; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="export.csv"'},
+        )
+
+    @app.get("/api/backup")
+    def backup(request: Request, includeMedia: bool = False):
+        require_access(request, "admin")
+        store = resolve_store(request)
+        handle = tempfile.NamedTemporaryFile(prefix="behind6-backup-", suffix=".zip", delete=False)
+        handle.close()
+        zip_path = Path(handle.name)
+        try:
+            write_backup_zip(zip_path, store, include_media=includeMedia)
+        except Exception:
+            zip_path.unlink(missing_ok=True)
+            raise
+
+        def stream():
+            with zip_path.open("rb") as body:
+                while True:
+                    chunk = body.read(64 * 1024)
+                    if not chunk:
+                        break
+                    yield chunk
+
+        return StreamingResponse(
+            stream(),
+            media_type="application/zip",
+            headers={"Content-Disposition": 'attachment; filename="behind6-backup.zip"'},
+            background=BackgroundTask(lambda: zip_path.unlink(missing_ok=True)),
         )
