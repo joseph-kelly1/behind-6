@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ApiError,
+  getHistory,
+  getHistoryRevision,
+  getMatchReport,
   getProject,
   getReport,
   getTiming,
@@ -13,8 +16,10 @@ import {
 } from './api.ts'
 import { calibratePoint, fromDisplayPoint, resolvedEnd, type CourtView } from './domain/court.ts'
 import { matchingRallies, saveFilter, uniqueRallyIntervals, type FilterCriteria } from './domain/filters.ts'
+import { matchStats, type MatchStats } from './domain/matchStats.ts'
 import {
   addContact,
+  addSetChange,
   blankSet,
   canComplete,
   findSet,
@@ -26,14 +31,18 @@ import {
   updateContact,
   updateRally,
 } from './domain/project.ts'
-import { scoreSet, servingPlayerId } from './domain/score.ts'
+import { scoreSet } from './domain/score.ts'
 import { formatHitting, hittingPercentage, teamPointsConceded, verifiedStats } from './domain/stats.ts'
 import { applySuggestions, insertRally, mergeWithNext, rallyAtTime, splitRally, trimRally } from './domain/timeline.ts'
 import { clampTime, stepTime } from './domain/video.ts'
+import { newId } from './ids.ts'
 import { downloadText, exportProjectJson, loadLocalProject, loadLocalTimes, restoreProjectJson, saveLocalProject, saveLocalTimes, stampRevision } from './persist.ts'
 import { cloneSample } from './sample.ts'
-import type { MatchSet, Project, Rally, Report, Side, Skill } from './schema.ts'
+import type { HistoryRevision, MatchReport, MatchSet, Project, Rally, Report, Side, Skill } from './schema.ts'
 import { CourtDiagram, pathsForSet } from './ui/CourtDiagram.tsx'
+import { HistoryPanel } from './ui/HistoryPanel.tsx'
+import { localOrRemoteStats, MatchStatsPanel } from './ui/MatchStatsPanel.tsx'
+import { SkillEditor } from './ui/SkillEditor.tsx'
 
 type View = 'review' | 'court' | 'report' | 'team' | 'backup'
 type Source = 'api' | 'local'
@@ -76,6 +85,13 @@ export default function App() {
   const [expectedHome, setExpectedHome] = useState('')
   const [expectedAway, setExpectedAway] = useState('')
   const [report, setReport] = useState<Report | null>(null)
+  const [matchReport, setMatchReport] = useState<MatchReport | null>(null)
+  const [reportScope, setReportScope] = useState<'set' | 'match'>('set')
+  const [rotationTeam, setRotationTeam] = useState<Side>('home')
+  const [rotationFilter, setRotationFilter] = useState<number | ''>('')
+  const [historyRows, setHistoryRows] = useState<HistoryRevision[]>([])
+  const [historyAvailable, setHistoryAvailable] = useState(false)
+  const [inspecting, setInspecting] = useState<number | null>(null)
   const [reelLinks, setReelLinks] = useState<{ url: string; manifestUrl: string } | null>(null)
   const [modelsOn, setModelsOn] = useState(true)
   const videoRef = useRef<HTMLVideoElement | null>(null)
@@ -153,10 +169,21 @@ export default function App() {
       .catch(() => {
         if (!cancelled) setReport(null)
       })
+    getMatchReport({
+      setId: reportScope === 'set' ? currentSet.id : undefined,
+      rotationTeam,
+      rotation: rotationFilter === '' ? undefined : rotationFilter,
+    })
+      .then((next) => {
+        if (!cancelled) setMatchReport(next)
+      })
+      .catch(() => {
+        if (!cancelled) setMatchReport(null)
+      })
     return () => {
       cancelled = true
     }
-  }, [currentSet, source, project?.revision])
+  }, [currentSet, source, project?.revision, reportScope, rotationTeam, rotationFilter])
 
   useEffect(() => {
     const video = videoRef.current
@@ -217,6 +244,38 @@ export default function App() {
 
   const localStats = useMemo(() => (project && currentSet ? verifiedStats(project, currentSet.id) : []), [project, currentSet])
   const stats = localStats
+  const localMatchStats = useMemo(
+    () =>
+      project
+        ? matchStats(project, {
+            setId: reportScope === 'set' ? currentSet?.id : undefined,
+            rotationTeam,
+            rotation: rotationFilter === '' ? undefined : rotationFilter,
+          })
+        : null,
+    [project, currentSet, reportScope, rotationTeam, rotationFilter],
+  )
+  const reportStats: MatchStats | null = project && localMatchStats
+    ? localOrRemoteStats(
+        project,
+        matchReport?.stats
+          ? ({
+              ...localMatchStats,
+              ...matchReport.stats,
+              players: (matchReport.stats.players as MatchStats['players']) ?? localMatchStats.players,
+              teams: (matchReport.stats.teams as MatchStats['teams']) ?? localMatchStats.teams,
+              rotationRows: (matchReport.stats.rotationRows as MatchStats['rotationRows']) ?? localMatchStats.rotationRows,
+              rotationTeam,
+              rotation: rotationFilter === '' ? null : rotationFilter,
+              partial: matchReport.stats.partial,
+              rubricVersion: matchReport.stats.rubricVersion ?? localMatchStats.rubricVersion,
+            } as MatchStats)
+          : null,
+        reportScope === 'set' ? currentSet?.id : undefined,
+        rotationTeam,
+        rotationFilter,
+      )
+    : localMatchStats
   const conceded = currentSet ? teamPointsConceded(currentSet) : { home: 0, away: 0 }
   const matches = useMemo(
     () => (project && currentSet ? matchingRallies(project, { ...criteria, setId: currentSet.id }) : []),
@@ -226,6 +285,12 @@ export default function App() {
   useEffect(() => {
     setReelLinks(null)
   }, [project, currentSet?.id, criteria])
+
+  useEffect(() => {
+    if (view === 'backup') {
+      void refreshHistory()
+    }
+  }, [view, source, project?.revision])
 
   useEffect(() => {
     if (!project || source !== 'api') {
@@ -455,7 +520,7 @@ export default function App() {
 
   function placeCourtPoint(display: { x: number; y: number }) {
     if (!project || !currentSet || !currentRally || !currentContact) return
-    const point = fromDisplayPoint(display, currentSet.near, courtView)
+    const point = fromDisplayPoint(display, currentRowNear(), courtView)
     const patch = placeEnd ? { end: point } : { origin: point }
     mutateSet(updateContact(currentSet, currentRally.id, currentContact.id, patch))
   }
@@ -506,12 +571,77 @@ export default function App() {
     return <p className="hint" style={{ padding: 24 }}>Opening Behind 6</p>
   }
 
-  const homeScore = report?.homeScore ?? scored.homeScore
-  const awayScore = report?.awayScore ?? scored.awayScore
+  const reportSet = matchReport?.sets.find((item) => item.id === currentSet.id)
+  const homeScore = reportSet?.homeScore ?? report?.homeScore ?? scored.homeScore
+  const awayScore = reportSet?.awayScore ?? report?.awayScore ?? scored.awayScore
   const currentRow = scored.rows.find((row) => row.rallyId === currentRally?.id)
-  const serverId = currentRow
-    ? servingPlayerId(currentRow.server === 'home' ? currentSet.homeLineup : currentSet.awayLineup, currentRow.server === 'home' ? currentRow.homeRotation : currentRow.awayRotation)
-    : servingPlayerId(currentSet.firstServer === 'home' ? currentSet.homeLineup : currentSet.awayLineup, currentSet.firstServer === 'home' ? currentSet.homeRotation : currentSet.awayRotation)
+  const rallyNear = currentRow?.near ?? currentSet.near
+  const serverId = currentRow?.serverPlayerId ?? null
+  const onCourtIds = currentContact
+    ? (currentContact.team === 'home' ? currentRow?.homeLineup : currentRow?.awayLineup) ?? (currentContact.team === 'home' ? currentSet.homeLineup : currentSet.awayLineup)
+    : []
+  const nearByRally = Object.fromEntries(scored.rows.map((row) => [row.rallyId, row.near]))
+
+  function currentRowNear(): Side {
+    return rallyNear
+  }
+
+  function openRallyId(rallyId: string) {
+    if (!project) return
+    for (const set of project.sets) {
+      const rally = set.rallies.find((item) => item.id === rallyId)
+      if (rally) {
+        setSetId(set.id)
+        selectRally(rally)
+        setView('review')
+        return
+      }
+    }
+  }
+
+  async function refreshHistory() {
+    if (sourceRef.current !== 'api') {
+      setHistoryAvailable(false)
+      setHistoryRows([])
+      return
+    }
+    try {
+      const history = await getHistory()
+      setHistoryAvailable(true)
+      setHistoryRows(history.revisions)
+    } catch {
+      setHistoryAvailable(false)
+      setHistoryRows([])
+    }
+  }
+
+  async function inspectRevision(revision: number) {
+    try {
+      const snapshot = await getHistoryRevision(revision)
+      setInspecting(revision)
+      setStatus(`Inspecting revision ${revision}: ${snapshot.name}`)
+    } catch {
+      setError('That revision is not on the server.')
+    }
+  }
+
+  async function restoreRevision(revision: number) {
+    try {
+      const snapshot = await getHistoryRevision(revision)
+      if (sourceRef.current === 'api') {
+        const latest = await getProject()
+        revisionRef.current = latest.revision
+      }
+      commit(stampRevision(snapshot, revisionRef.current))
+      setSetId(snapshot.sets[0]?.id ?? '')
+      setRallyId(null)
+      setInspecting(null)
+      setStatus(`Restored revision ${revision} as a new save. Earlier revisions stay in history.`)
+      void refreshHistory()
+    } catch {
+      setError('Could not restore that revision.')
+    }
+  }
 
   const visiblePaths = pathsForSet(
     currentSet,
@@ -520,6 +650,8 @@ export default function App() {
       : currentSet.rallies.flatMap((rally) =>
           rally.contacts.filter((contact) => contact.skill === pathSkill && (pathTeam === 'both' || contact.team === pathTeam)),
         ),
+    null,
+    nearByRally,
   )
 
   return (
@@ -591,8 +723,24 @@ export default function App() {
             <p className="hint">
               Serving {currentRow?.server ?? currentSet.firstServer}
               {serverId ? ` · ${playerLabel(project, currentRow?.server ?? currentSet.firstServer, serverId)}` : ''}
-              {currentRow ? ` · rotation ${currentRow.server === 'home' ? currentRow.homeRotation : currentRow.awayRotation}` : ''}
+              {currentRow ? ` · ${project.home.name} rotation ${currentRow.homeRotation} · ${project.away.name} rotation ${currentRow.awayRotation}` : ''}
+              {` · ${rallyNear === 'home' ? project.home.name : project.away.name} near`}
             </p>
+            <div className="lineup-strip">
+              <small>{project.home.name} on court</small>
+              <div>{(currentRow?.homeLineup ?? currentSet.homeLineup).map((playerId, index) => (
+                <span key={`home-${index}`}>{index + 1}. {playerLabel(project, 'home', playerId)}</span>
+              ))}</div>
+              <small>{project.away.name} on court</small>
+              <div>{(currentRow?.awayLineup ?? currentSet.awayLineup).map((playerId, index) => (
+                <span key={`away-${index}`}>{index + 1}. {playerLabel(project, 'away', playerId)}</span>
+              ))}</div>
+            </div>
+            {scored.conflicts.length > 0 ? (
+              <div className="banner error" role="status">
+                {scored.conflicts.map((item) => <p key={item}>{item}</p>)}
+              </div>
+            ) : null}
             <div className="rally-list">
               {currentSet.rallies.map((rally, index) => (
                 <button key={rally.id} aria-current={rally.id === currentRally?.id} onClick={() => selectRally(rally)}>
@@ -669,6 +817,34 @@ export default function App() {
                   <button onClick={() => markWinner('replay')}>Replay</button>
                 </div>
                 <button className="primary" onClick={confirmRally} disabled={!currentRally.winner}>Confirm point</button>
+                <label className="field">Point cause
+                  <select
+                    aria-label="Point cause"
+                    value={currentRally.cause ?? ''}
+                    onChange={(event) => mutateSet(updateRally(currentSet, currentRally.id, { cause: event.target.value || null }))}
+                  >
+                    <option value="">Unset</option>
+                    {['kill', 'ace', 'block', 'attackError', 'serveError', 'receptionError', 'blockError', 'otherError', 'unknown'].map((cause) => (
+                      <option key={cause} value={cause}>{cause}</option>
+                    ))}
+                  </select>
+                </label>
+                <div className="stack">
+                  <strong>Before this rally</strong>
+                  <div className="row">
+                    <button onClick={() => mutateSet(addSetChange(currentSet, { id: newId(), rallyId: currentRally.id, kind: 'switch', reason: 'side change' }))}>Switch sides</button>
+                    <button onClick={() => mutateSet(addSetChange(currentSet, { id: newId(), rallyId: currentRally.id, kind: 'checkpoint', homeScore: currentRow?.homeScore ?? 0, awayScore: currentRow?.awayScore ?? 0, reason: 'scorebook' }))}>Add checkpoint</button>
+                  </div>
+                  <div className="grid-2">
+                    <button onClick={() => mutateSet(addSetChange(currentSet, { id: newId(), rallyId: currentRally.id, kind: 'adjustment', team: 'home', delta: 1, reason: 'score adjustment' }))}>{project.home.name} +1</button>
+                    <button onClick={() => mutateSet(addSetChange(currentSet, { id: newId(), rallyId: currentRally.id, kind: 'adjustment', team: 'away', delta: 1, reason: 'score adjustment' }))}>{project.away.name} +1</button>
+                    <button onClick={() => mutateSet(addSetChange(currentSet, { id: newId(), rallyId: currentRally.id, kind: 'sanction', team: 'home', reason: 'sanction' }))}>Sanction {project.home.name}</button>
+                    <button onClick={() => mutateSet(addSetChange(currentSet, { id: newId(), rallyId: currentRally.id, kind: 'sanction', team: 'away', reason: 'sanction' }))}>Sanction {project.away.name}</button>
+                  </div>
+                  {(currentSet.changes ?? []).filter((change) => change.rallyId === currentRally.id && change.kind !== 'substitution' && change.kind !== 'libero' && change.kind !== 'return').map((change) => (
+                    <p className="hint" key={change.id}>{change.kind}{change.reason ? ` · ${change.reason}` : ''}</p>
+                  ))}
+                </div>
                 <label className="field">
                   Add contact
                   <select
@@ -696,40 +872,14 @@ export default function App() {
                 </div>
                 {currentContact ? (
                   <div className="stack">
-                    <label className="field">Team
-                      <select value={currentContact.team} onChange={(event) => mutateSet(updateContact(currentSet, currentRally.id, currentContact.id, { team: event.target.value as Side, playerId: null }))}>
-                        <option value="home">{project.home.name}</option>
-                        <option value="away">{project.away.name}</option>
-                      </select>
-                    </label>
-                    <label className="field">Player
-                      <select value={currentContact.playerId ?? ''} onChange={(event) => mutateSet(updateContact(currentSet, currentRally.id, currentContact.id, { playerId: event.target.value || null }))}>
-                        <option value="">Unknown</option>
-                        {teamOf(project, currentContact.team).players.map((player) => (
-                          <option key={player.id} value={player.id}>#{player.number} {player.name}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <div className="grid-2">
-                      <label className="field">Skill
-                        <select value={currentContact.skill} onChange={(event) => mutateSet(updateContact(currentSet, currentRally.id, currentContact.id, { skill: event.target.value as Skill }))}>
-                          {SKILLS.map((skill) => <option key={skill} value={skill}>{skill}</option>)}
-                        </select>
-                      </label>
-                      <label className="field">Outcome
-                        <select value={currentContact.outcome} onChange={(event) => mutateSet(updateContact(currentSet, currentRally.id, currentContact.id, { outcome: event.target.value }))}>
-                          {OUTCOMES.map((outcome) => <option key={outcome} value={outcome}>{outcome}</option>)}
-                        </select>
-                      </label>
-                    </div>
-                    <div className="grid-2">
-                      <label className="field">Grade
-                        <input value={currentContact.grade} onChange={(event) => mutateSet(updateContact(currentSet, currentRally.id, currentContact.id, { grade: event.target.value }))} />
-                      </label>
-                      <label className="field">Phase
-                        <input value={currentContact.phase} onChange={(event) => mutateSet(updateContact(currentSet, currentRally.id, currentContact.id, { phase: event.target.value }))} />
-                      </label>
-                    </div>
+                    <SkillEditor
+                      project={project}
+                      set={currentSet}
+                      rally={currentRally}
+                      contact={currentContact}
+                      onCourtIds={onCourtIds}
+                      onChange={mutateSet}
+                    />
                     <p className="hint">
                       Origin {currentContact.origin ? `${currentContact.origin.x.toFixed(1)}, ${currentContact.origin.y.toFixed(1)}` : 'unknown'}
                       {' · '}
@@ -767,8 +917,12 @@ export default function App() {
               <button aria-pressed={editCourt} onClick={() => setEditCourt((value) => !value)}>{editCourt ? 'Editing court' : 'Select paths'}</button>
             </div>
           </div>
+          <p className="hint">
+            {rallyNear === 'home' ? project.home.name : project.away.name} is on the near side for this rally.
+            {currentRow ? ` ${project.home.name} rotation ${currentRow.homeRotation}, ${project.away.name} rotation ${currentRow.awayRotation}.` : ''}
+          </p>
           <CourtDiagram
-            set={currentSet}
+            set={{ ...currentSet, near: rallyNear }}
             paths={visiblePaths}
             selectedRallyId={rallyId}
             selectedContactId={contactId}
@@ -842,6 +996,25 @@ export default function App() {
               })}
             </tbody>
           </table>
+          <div className="row">
+            <button aria-pressed={reportScope === 'set'} onClick={() => setReportScope('set')}>This set</button>
+            <button aria-pressed={reportScope === 'match'} onClick={() => setReportScope('match')}>Whole match</button>
+          </div>
+          {reportStats ? (
+            <MatchStatsPanel
+              project={project}
+              setId={reportScope === 'set' ? currentSet.id : undefined}
+              stats={reportStats}
+              rotationTeam={rotationTeam}
+              rotation={rotationFilter}
+              onRotationTeam={setRotationTeam}
+              onRotation={setRotationFilter}
+              onOpenRally={openRallyId}
+            />
+          ) : null}
+          {reportSet?.conflicts.length ? (
+            <div className="banner error">{reportSet.conflicts.map((item) => <p key={item}>{item}</p>)}</div>
+          ) : null}
           <h2>Verified totals</h2>
           <p className="hint">
             Only confirmed contacts count. A lone serve tag does not become an ace.
@@ -966,6 +1139,10 @@ export default function App() {
                 setError(`Score check failed. The film shows ${check.homeScore} to ${check.awayScore}.`)
                 return
               }
+              if (scored.conflicts.length > 0) {
+                setError('Resolve score conflicts before completing the set.')
+                return
+              }
               mutateSet({ ...currentSet, complete: true })
               setStatus('Set complete. Scores match the scorebook.')
             }}
@@ -1010,6 +1187,7 @@ export default function App() {
             })}
           </div>
           <h2>Set start</h2>
+          <p className="hint">Starting slots, first serve, rotation and court ends stay on this page. Later points use the pre-rally rotation from the score.</p>
           <div className="grid-2">
             <label className="field">Near side
               <select value={currentSet.near} onChange={(event) => mutateSet({ ...currentSet, near: event.target.value as Side })}>
@@ -1049,6 +1227,22 @@ export default function App() {
               </div>
             )
           })}
+          {(['home', 'away'] as Side[]).map((side) => {
+            const setters = side === 'home' ? currentSet.homeSetters ?? [] : currentSet.awaySetters ?? []
+            return (
+              <label className="field" key={`${side}-setters`}>
+                {teamOf(project, side).name} setter slots
+                <input
+                  aria-label={`${teamOf(project, side).name} setter slots`}
+                  value={setters.join(',')}
+                  onChange={(event) => {
+                    const next = event.target.value.split(',').map((item) => Number(item.trim())).filter((item) => item >= 1 && item <= 6)
+                    mutateSet(side === 'home' ? { ...currentSet, homeSetters: next } : { ...currentSet, awaySetters: next })
+                  }}
+                />
+              </label>
+            )
+          })}
         </section>
       ) : null}
 
@@ -1060,6 +1254,15 @@ export default function App() {
             <input type="file" accept="application/json,.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void restoreFile(file) }} />
           </label>
           <button onClick={() => { commit(cloneSample()); setSetId('set-1'); setStatus('Sample reloaded') }}>Reload local sample</button>
+          <button onClick={() => void refreshHistory()}>Load edit history</button>
+          {inspecting ? <p className="hint">Inspecting revision {inspecting}. Restore writes a new revision and keeps the old ones.</p> : null}
+          <HistoryPanel
+            revisions={historyRows}
+            available={historyAvailable}
+            inspecting={inspecting}
+            onInspect={(revision) => void inspectRevision(revision)}
+            onRestore={(revision) => void restoreRevision(revision)}
+          />
         </section>
       ) : null}
 

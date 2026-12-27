@@ -109,6 +109,28 @@ describe('Behind 6 app', () => {
     await waitFor(() => expect(puts.at(-1)).toBe(revision - 1), { timeout: 2000 })
   })
 
+  it('filters rotation stats for both teams and keeps film links', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('offline'))))
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Behind 6' })
+    const nav = () => within(screen.getByRole('navigation', { name: 'Main views' }))
+    await user.click(nav().getByRole('button', { name: 'Report' }))
+    expect(screen.getByRole('heading', { name: 'Rotation stats' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Reference team')).toHaveValue('home')
+    await user.selectOptions(screen.getByLabelText('Rotation filter'), '1')
+    expect(screen.getAllByText(/Watch contributing rally/).length).toBeGreaterThan(0)
+    await user.selectOptions(screen.getByLabelText('Reference team'), 'away')
+    expect(screen.getByLabelText('Reference team')).toHaveValue('away')
+    await user.click(screen.getByRole('button', { name: 'Whole match' }))
+    expect(screen.getByText(/Totals cover the whole match/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Rotation' }))
+    await user.click(nav().getByRole('button', { name: 'Review' }))
+    expect(screen.queryByRole('button', { name: /substitut/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /libero/i })).not.toBeInTheDocument()
+    expect(screen.getAllByText(/on court/).length).toBeGreaterThan(0)
+  })
+
   it('scopes report matches to the current set', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('offline'))))
     const user = userEvent.setup()

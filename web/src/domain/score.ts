@@ -124,9 +124,32 @@ export function scoreSet(set: MatchSet): ScoreState {
   const rows: WalkRow[] = []
   const conflicts: string[] = []
   const changesByRally = new Map<string, LineupChange[]>()
+  const knownRallies = new Set(set.rallies.map((rally) => rally.id))
+
+  if (set.homeLineup.length !== 6) {
+    conflicts.push('Home lineup must keep six starting slots.')
+  }
+  if (set.awayLineup.length !== 6) {
+    conflicts.push('Away lineup must keep six starting slots.')
+  }
+  for (const [key, values] of [
+    ['homeSetters', set.homeSetters],
+    ['awaySetters', set.awaySetters],
+  ] as const) {
+    if (!values) continue
+    if (values.some((slot) => slot < 1 || slot > 6)) {
+      conflicts.push(`${key} must use slot numbers 1 through 6.`)
+    } else if (values.length > 2) {
+      conflicts.push(`${key} can name one or two setter slots.`)
+    }
+  }
 
   for (const change of set.changes ?? []) {
     if (SKIPPED_LINEUP_KINDS.has(change.kind)) {
+      continue
+    }
+    if (!knownRallies.has(change.rallyId)) {
+      conflicts.push(`Change ${change.id} names unknown rally ${change.rallyId}.`)
       continue
     }
     const list = changesByRally.get(change.rallyId) ?? []

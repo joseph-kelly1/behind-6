@@ -16,6 +16,7 @@ export type CourtPath = {
   rallyId: string
   contact: Contact
   end: Point | null
+  near?: Side
 }
 
 type Props = {
@@ -88,7 +89,7 @@ export function CourtDiagram({
       return
     }
     const geometry = paths
-      .map((path) => hitGeometry(path, set.near, view))
+      .map((path) => hitGeometry(path, path.near ?? set.near, view))
       .filter((item): item is HitPath => item !== null)
     const hits = pathsNearPoint(geometry, point)
     const matched = hits
@@ -142,9 +143,9 @@ export function CourtDiagram({
           if (!path.contact.origin) {
             return null
           }
-          const start = toSvg(path.contact.origin, set.near, view)
+          const start = toSvg(path.contact.origin, path.near ?? set.near, view)
           const endPoint = path.end
-          const end = endPoint ? toSvg(endPoint, set.near, view) : null
+          const end = endPoint ? toSvg(endPoint, path.near ?? set.near, view) : null
           const active = path.rallyId === selectedRallyId && (!selectedContactId || path.contact.id === selectedContactId)
           const dim = selectedRallyId !== null && path.rallyId !== selectedRallyId
           const ink = pathColor(path.contact)
@@ -190,7 +191,7 @@ export function CourtDiagram({
   )
 }
 
-export function pathsForSet(set: MatchSet, contacts: Contact[] | null, rallyId?: string | null): CourtPath[] {
+export function pathsForSet(set: MatchSet, contacts: Contact[] | null, rallyId?: string | null, nearByRally?: Record<string, Side>): CourtPath[] {
   const rallies = rallyId ? set.rallies.filter((rally) => rally.id === rallyId) : set.rallies
   return rallies.flatMap((rally) =>
     rally.contacts
@@ -199,6 +200,7 @@ export function pathsForSet(set: MatchSet, contacts: Contact[] | null, rallyId?:
         rallyId: rally.id,
         contact,
         end: resolvedEnd(contact, rally.contacts),
+        near: nearByRally?.[rally.id] ?? set.near,
       })),
   )
 }

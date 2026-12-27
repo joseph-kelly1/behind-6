@@ -1,5 +1,5 @@
 import { newId } from '../ids.ts'
-import type { Contact, MatchSet, Player, Project, Rally, Side, Skill, Team } from '../schema.ts'
+import type { Contact, LineupChange, MatchSet, Player, Project, Rally, Side, Skill, Team } from '../schema.ts'
 import { syncLinkedEnds } from './court.ts'
 import { scoreSet } from './score.ts'
 
@@ -159,6 +159,14 @@ export function addContact(
         item.id === rallyId ? { ...item, contacts: syncLinkedEnds(linked), confirmed: false } : item,
       ),
     },
+  }
+}
+
+export function addSetChange(set: MatchSet, change: LineupChange): MatchSet {
+  return {
+    ...set,
+    complete: false,
+    changes: [...(set.changes ?? []), change],
   }
 }
 

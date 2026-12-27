@@ -265,6 +265,21 @@ label.field {
   padding: 16px;
 }
 
+.lineup-strip {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 12px;
+}
+
+.lineup-strip div {
+  display: grid;
+  gap: 2px;
+}
+
+.report-panel table button, .lineup-strip span {
+  font: inherit;
+}
+
 .court-wrap { display: grid; gap: 10px; }
 
 .overlap-list { margin-top: 4px; }
