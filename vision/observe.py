@@ -63,13 +63,15 @@ def load_ball(path: Path | None) -> list[dict]:
     fields = {"frame", "seconds", "x_px", "y_px", "confidence"}
     result = []
     for row in _read_csv(path, fields):
+        if not row.get("x_px", "").strip() and not row.get("y_px", "").strip() and not row.get("confidence", "").strip():
+            continue
         try:
             frame = int(row["frame"])
-            time, x, y, confidence = (float(row[key]) for key in ("seconds", "x_px", "y_px", "confidence"))
+            x, y, confidence = (float(row[key]) for key in ("x_px", "y_px", "confidence"))
         except (TypeError, ValueError) as exc:
-            raise ValueError("ball rows need numeric frame, seconds, x_px, y_px and confidence") from exc
-        if math.isfinite(time) and math.isfinite(x) and math.isfinite(y) and 0 <= confidence <= 1:
-            result.append({"frame": frame, "time": time, "ball": [x, y], "confidence": confidence})
+            raise ValueError("ball rows need numeric frame, x_px, y_px and confidence") from exc
+        if math.isfinite(x) and math.isfinite(y) and 0 <= confidence <= 1:
+            result.append({"frame": frame, "ball": [x, y], "confidence": confidence})
     return sorted(result, key=lambda item: item["frame"])
 
 
@@ -108,16 +110,43 @@ def _boxes_from_mask(image, mask) -> list[list[float]]:
     return sorted(boxes, key=lambda box: (box[0], box[1]))
 
 
-def _event_candidates(ball_rows: list[dict]) -> list[dict]:
-    """Use only a visible horizontal reversal near a ball sample; never infer contact labels."""
+def _center(box: list[float]) -> tuple[float, float]:
+    return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+
+
+def _moving_player_near(frames: list[dict], index: int, ball: list[float]) -> bool:
+    detections = frames[index]["detections"]
+    if not detections:
+        return False
+    centers = [_center(item["box"]) for item in detections]
+    nearest = min(centers, key=lambda point: math.dist(point, ball))
+    if math.dist(nearest, ball) > 85:
+        return False
+    nearby = []
+    for other_index in (index - 2, index - 1, index + 1, index + 2):
+        if 0 <= other_index < len(frames) and frames[other_index]["detections"]:
+            nearby.append(min((_center(item["box"]) for item in frames[other_index]["detections"]),
+                              key=lambda point: math.dist(point, nearest)))
+    return any(math.dist(nearest, point) >= 3 for point in nearby)
+
+
+def _event_candidates(ball_rows: list[dict], frames: list[dict], frame_height: int) -> list[dict]:
+    """Use consecutive ball samples for motion cues and keep unsupported skills unknown."""
     events = []
     points = [row for row in ball_rows if row["confidence"] >= 0.35]
     for before, current, after in zip(points, points[1:], points[2:]):
+        if current["frame"] != before["frame"] + 1 or after["frame"] != current["frame"] + 1:
+            continue
         dx1 = current["ball"][0] - before["ball"][0]
         dx2 = after["ball"][0] - current["ball"][0]
-        if dx1 * dx2 < 0 and abs(dx1) >= 8 and abs(dx2) >= 8:
-            events.append({"id": f"motion-{current['frame']}", "time": current["time"], "ball": current["ball"],
-                           "cue": "near_ball", "candidateSkill": None, "radius": 85})
+        dy1 = current["ball"][1] - before["ball"][1]
+        dy2 = after["ball"][1] - current["ball"][1]
+        dig = (dy1 >= 8 and dy2 <= -8 and current["ball"][1] >= frame_height * 0.65
+               and _moving_player_near(frames, current["frame"], current["ball"]))
+        if dig or (dx1 * dx2 < 0 and abs(dx1) >= 8 and abs(dx2) >= 8):
+            events.append({"id": f"motion-{current['frame']}", "time": frames[current["frame"]]["time"],
+                           "ball": current["ball"], "cue": "near_ball",
+                           "candidateSkill": "dig" if dig else None, "radius": 85})
     return events
 
 
@@ -127,6 +156,7 @@ def observe(film: Path, project: dict, set_id: str, side: str, *, ball_csv: Path
     readings = load_jersey_readings(jersey_csv)
     ball_rows = load_ball(ball_csv)
     frames = []
+    frame_height = 0
     subtractor = cv2.createBackgroundSubtractorMOG2(history=90, varThreshold=28, detectShadows=False)
     with av.open(str(film)) as container:
         stream = container.streams.video[0]
@@ -135,6 +165,7 @@ def observe(film: Path, project: dict, set_id: str, side: str, *, ball_csv: Path
             stamp = float(frame.pts * frame.time_base) if frame.pts is not None else index / float(stream.average_rate or 30)
             origin = stamp if origin is None else origin
             image = frame.to_ndarray(format="bgr24")
+            frame_height = image.shape[0]
             detections = []
             mask = subtractor.apply(image)
             # Ignore the first seconds while the background model learns the fixed camera scene.
@@ -145,10 +176,9 @@ def observe(film: Path, project: dict, set_id: str, side: str, *, ball_csv: Path
             frames.append({"time": stamp - origin, "detections": detections})
     if not frames:
         raise ValueError("film has no decodable video frames")
-    for row in ball_rows:
-        if 0 <= row["frame"] < len(frames):
-            frames[row["frame"]]["time"] = row["time"]
-    return {"players": players, "lineup": lineup, "frames": frames, "events": _event_candidates(ball_rows), "labels": []}
+    ball_rows = [row for row in ball_rows if 0 <= row["frame"] < len(frames)]
+    return {"players": players, "lineup": lineup, "frames": frames,
+            "events": _event_candidates(ball_rows, frames, frame_height), "labels": []}
 
 
 def main(argv: list[str] | None = None) -> int:

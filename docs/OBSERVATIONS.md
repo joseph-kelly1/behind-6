@@ -37,7 +37,9 @@ frame,seconds,x_px,y_px,confidence
 18,1.8,320,140,0.9
 ```
 
-Rows use source clip frame indices and source seconds. Samples with confidence below 0.35 do not generate a candidate. A horizontal direction reversal across three consecutive accepted samples emits an event with cue `near_ball` and `candidateSkill: null`. This is only a motion cue. It does not claim that contact occurred or infer a volleyball skill. Other motion patterns produce no event. No project contacts or contact labels are read. The fixture's `labels` list is always empty.
+Rows use source clip frame indices. The CSV `seconds` value is ignored because decoded presentation timestamps are the source of frame times. Rows with empty `x_px`, `y_px` and `confidence` fields are skipped. Cue inference requires three accepted samples from adjacent in clip frame indices. It does not bridge empty rows, low confidence samples or frames outside the clip.
+
+A horizontal direction reversal across three consecutive accepted samples emits an event with cue `near_ball` and `candidateSkill: null`. A low, sharp vertical reversal from downward screen motion to upward screen motion can set `candidateSkill` to `dig` when the frame also contains a nearby moving player box. Pixel y coordinates increase downward, so the reversal point must be in the lower 35 percent of the image. This is a provisional motion guess. It does not claim that contact occurred. The detector can mistake foreground motion for a player, so review the box and cue. Other motion patterns produce no event. No project contacts or contact labels are read. The fixture's `labels` list is always empty.
 
 The resulting JSON can be sent to the existing tracking evaluate route or opened by the Tracking panel import. The route's tracker links nearby boxes from consecutive frames. Its box distances remain pixels. It has no court calibration and does not save evaluation results.
 

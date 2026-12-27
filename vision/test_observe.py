@@ -17,7 +17,7 @@ def _project():
     }
 
 
-def _write_clip(path):
+def _write_clip(path, variable_rate=False):
     with av.open(str(path), mode="w") as output:
         stream = output.add_stream("ffv1", rate=10)
         stream.codec_context.width = 160
@@ -25,10 +25,10 @@ def _write_clip(path):
         stream.codec_context.pix_fmt = "yuv420p"
         for index in range(24):
             image = np.zeros((120, 160, 3), dtype=np.uint8)
-            x = 22 + (index // 3) * 3
+            x = 22 + index * 2
             image[30:105, x:x + 26] = (220, 220, 220)
             frame = av.VideoFrame.from_ndarray(image, format="bgr24")
-            frame.pts = index
+            frame.pts = index + (index // 4 if variable_rate else 0)
             frame.time_base = Fraction(1, 10)
             for packet in stream.encode(frame):
                 output.mux(packet)
@@ -54,13 +54,56 @@ def test_ball_reversal_is_only_an_unknown_motion_candidate(tmp_path):
     ball = tmp_path / "ball.csv"
     ball.write_text(
         "frame,seconds,x_px,y_px,confidence\n"
-        "2,0.2,20,40,0.9\n3,0.3,35,40,0.9\n4,0.4,20,40,0.9\n",
+        "2,91.2,20,40,0.9\n3,91.3,35,40,0.9\n4,91.4,20,40,0.9\n",
         encoding="utf-8",
     )
     fixture = observe(film, _project(), "s1", "home", ball_csv=ball)
     assert fixture["events"] == [{"id": "motion-3", "time": 0.3, "ball": [35.0, 40.0],
                                   "cue": "near_ball", "candidateSkill": None, "radius": 85}]
     normalize_fixture(fixture)
+
+
+def test_empty_ball_rows_and_gaps_do_not_create_candidates(tmp_path):
+    film = _write_clip(tmp_path / "moving-player.mkv", variable_rate=True)
+    ball = tmp_path / "ball.csv"
+    ball.write_text(
+        "frame,seconds,x_px,y_px,confidence\n"
+        "12,9.0,20,40,0.9\n13,9.1,,,\n14,9.2,35,40,0.9\n15,9.3,20,40,0.9\n"
+        "99,9.9,10,90,0.9\n",
+        encoding="utf-8",
+    )
+    fixture = observe(film, _project(), "s1", "home", ball_csv=ball)
+    assert fixture["events"] == []
+    source_times = [frame["time"] for frame in fixture["frames"]]
+    assert source_times[4] - source_times[3] > source_times[3] - source_times[2]
+    assert fixture["frames"][14]["time"] != 9.2
+
+
+def test_low_reversal_with_moving_read_player_suggests_provisional_dig(tmp_path):
+    from vision.tracking import analyze
+
+    film = _write_clip(tmp_path / "moving-player.mkv")
+    ball = tmp_path / "ball.csv"
+    ball.write_text(
+        "frame,seconds,x_px,y_px,confidence\n"
+        "13,91.3,80,75,0.9\n14,91.4,80,100,0.9\n15,91.5,80,75,0.9\n",
+        encoding="utf-8",
+    )
+    readings = tmp_path / "readings.csv"
+    readings.write_text(
+        "frame,x1,y1,x2,y2,jersey,confidence\n"
+        "13,60,20,88,115,7,0.9\n14,60,20,88,115,7,0.9\n15,60,20,88,115,7,0.9\n",
+        encoding="utf-8",
+    )
+    fixture = observe(film, _project(), "s1", "home", ball_csv=ball, jersey_csv=readings)
+    result = analyze(fixture)
+    assert fixture["events"][0]["candidateSkill"] == "dig"
+    assert len(result["suggestions"]) == 1
+    assert result["suggestions"][0]["eventId"] == "motion-14"
+    assert result["suggestions"][0]["skill"] == "dig"
+    assert result["suggestions"][0]["playerId"] == "p1"
+    assert result["suggestions"][0]["time"] == fixture["frames"][14]["time"]
+    assert result["suggestions"][0]["status"] == "provisional"
 
 
 def test_supplied_jersey_reading_matches_detection_box(tmp_path):
