@@ -1,8 +1,14 @@
 # Match statistics contract
 
-`scoring.match_stats.match_stats(project, set_id=None)` returns one JSON object. The web report reads this object. Pass `set_id` to limit the totals to one set. Omit it for the whole match.
+`scoring.match_stats.match_stats(project, set_id=None, rotation_team="home", rotation=None)` returns one JSON object. The web report reads this object.
+
+Pass `set_id` to limit the totals to one set. Omit it for the whole match. `rotation_team` is the reference side, `home` or `away`, and defaults to `home`. Pass `rotation` as `1` through `6` to keep only rallies whose reference team was in that pre rally rotation. Omit `rotation` for every rally.
+
+The shared match report uses the same filters: `GET /api/match-report?rotationTeam=home&rotation=4` with optional `setId`. The server maps `rotationTeam` to `rotation_team` and `setId` to `set_id`. Full set scores and walk rows stay on the match report. Only `stats` is filtered.
 
 The function is pure. It reads the project and does not write it. Existing MVP helpers in `scoring.stats` stay unchanged.
+
+Substitution and libero tracking are out of scope. Starting lineups stay the six serving slots. First serve, rotation and court ends still drive the walk.
 
 ## Top level
 
@@ -11,9 +17,20 @@ The function is pure. It reads the project and does not write it. Existing MVP h
   players: [ player row, ... ],
   teams: [ team row, ... ],
   partial: boolean,
-  rubricVersion: string
+  rubricVersion: string,
+  rotationTeam: "home" | "away",
+  rotation: 1 | 2 | 3 | 4 | 5 | 6 | null,
+  rotationRows: [
+    { rotation: 1, players: [ player row, ... ], teams: [ team row, ... ] },
+    ...
+    { rotation: 6, players: [ player row, ... ], teams: [ team row, ... ] }
+  ]
 }
 ```
+
+`players` and `teams` use the selected rotation filter. Both teams are filtered by the reference team's pre rally rotation. Opponent attacks while home is in rotation four appear when `rotation_team` is `home` and `rotation` is `4`. Choose `rotation_team` `away` to use the opponent rotation as the reference.
+
+`rotationRows` always holds six entries, rotations `1` through `6`, using the same reference team and the same player and team row format. Those six rows do not change when `rotation` selects one bucket. Adding the six rotation buckets recreates the unfiltered match or set totals for every count.
 
 `partial` is true when any set in scope has `complete` false, or any rally in scope is unconfirmed, or any confirmed rally has no winner.
 
@@ -35,7 +52,7 @@ Verified results only. A contact counts when its rally is confirmed and the winn
 
 Unknown player credit rolls into a row with `playerId` null for that team. A confirmed team kill still counts for the team when the hitter is unknown.
 
-Roster players appear even when every count is zero. Unknown rows appear only when that team has at least one unknown credited contact in scope.
+Roster players appear even when every count is zero. Unknown rows appear only when that team has at least one unknown credited contact in the current filter.
 
 ## Outcome conventions for the UI
 
@@ -63,21 +80,19 @@ Optional rally field `cause` is the single terminal point cause. Allowed values:
 
 ## Pre rally state
 
-Call `scoring.rotations.walk_set(set_obj)` for score, server and rotation before each rally. When walk rows include `homeLineup`, `awayLineup`, `near` and `serverPlayerId`, those values are used. Until that walk lands, match stats fills the same four fields from the set lineups, `set.near`, and optional `set.changes`.
+Call `scoring.rotations.walk_set` for score, server and rotation before each rally. Pass the project when that helper accepts it. When walk rows include `homeLineup`, `awayLineup`, `near` and `serverPlayerId`, those values are used. Until that walk lands, match stats fills the same four fields from the starting six slots, `set.near` and `set.firstServer`.
 
-Changes apply before the named rally:
+A receiving win is a side out and rotates that team once. The side out counts under the receiving rotation stored before the point. A serving win keeps order. A replay leaves score and serve order unchanged and awards no credit. Unconfirmed rallies do not move the score.
 
-```
-{ id, rallyId, kind, team?, slot?, playerId?, delta?, homeScore?, awayScore?, reason? }
-```
+At 12 to 12, a receive in rotation four that wins stays attributed to rotation four. The next serve starts in rotation five.
 
-`kind` is `substitution`, `libero`, `return`, `switch`, `adjustment`, `sanction` or `checkpoint`. Slot numbers are 1 based serving order slots. A substitution, libero or return replaces the occupant of that slot and keeps the serving order. A switch swaps the near side. An adjustment or sanction changes the score without rotating. A checkpoint writes the stored score. Replays, substitutions and libero moves do not rotate.
+Optional `set.homeSetters` and `set.awaySetters` are 1 based setter slots. Optional `set.changes` may still record a side `switch`, a score `adjustment`, a `sanction` or a `checkpoint`. Those kinds can change ends or the score. They do not rewrite the starting six. Substitution, libero and return kinds are ignored.
 
-Optional `set.homeSetters` and `set.awaySetters` are 1 based setter slots.
-
-Rotation for a rally is the receiving or serving rotation stored before that rally. At 12 to 12, a receive in rotation four that wins stays attributed to rotation four. The next serve starts in rotation five.
+A switch toggles `near`. An adjustment changes the score without rotating. A sanction awards a point to the other team. Default `delta` is 1. If the sanctioned team was serving, the other team gains serve and rotates once. A checkpoint writes the stored scorebook score and continues from that score.
 
 Front row slots for a team at rotation `R` are the occupants of slots `R+1`, `R+2` and `R+3`, wrapping from 6 to 1. Slot `R` is the server in position 1.
+
+Rotation breakdown lists sort from `1` through `6`.
 
 ## Player row
 
@@ -104,7 +119,7 @@ Front row slots for a team at rotation `R` are the occupants of slots `R+1`, `R+
 
 Attack kill rate is kills divided by attempts. Hitting percentage is kills minus errors, then divided by attempts. For 14 kills, 4 errors and 32 attempts the stored value is `0.3125` and the display is `.313`.
 
-Serve in rate is serves that were not errors, divided by serve attempts with a stored outcome. Serve run is the longest streak of consecutive confirmed rallies this player served and the serving team won.
+Serve in rate is serves that were not errors, divided by serve attempts with a stored outcome. Serve run is the longest streak of consecutive confirmed rallies this player served and the serving team won, counted inside the current filter.
 
 Reception positive rate is graded receptions at 2 or 3 divided by graded receptions. Average grade uses the same graded receptions.
 
@@ -123,6 +138,7 @@ Block shares equal solo blocks plus half of block assists. Touches, deflections 
   attackKillRate, attackHittingPct, attackKillRateDisplay, attackHittingPctDisplay,
   serveAttempts, serveAces, serveErrors, servePlays, serveUnknown,
   serveInRate, serveInRateDisplay,
+  opponentReceptionGraded, opponentReceptionAverageGrade, opponentReceptionAverageGradeDisplay,
   receptionAttempts, receptionErrors, receptionGraded, receptionUnknownGrade,
   receptionGrade0, receptionGrade1, receptionGrade2, receptionGrade3,
   receptionPositive, receptionPositiveRate, receptionAverageGrade,
@@ -138,6 +154,7 @@ Block shares equal solo blocks plus half of block assists. Touches, deflections 
   firstAttackReceptions, firstAttackKills, firstAttackNoAttack, firstAttackConversion,
   firstAttackConversionDisplay,
   transitionAttempts, transitionKills, transitionKillRate, transitionKillRateDisplay,
+  transitionKillsAfterDig,
   concededOpponentKills, concededAces, concededScoringBlocks, concededOtherErrors,
   defensiveOpportunities, defensiveDigs, defensiveSuccessRate, defensiveSuccessRateDisplay,
   defensiveDisputed, defensiveUnassigned,
@@ -155,13 +172,17 @@ Side out rate is receiving rallies won divided by scored rallies received, inclu
 
 First attack conversion is kills on the receiving team's first attack divided by receptions that led to that attack. `firstAttackNoAttack` counts receptions that produced no attack. Those receptions stay out of the conversion denominator.
 
-Transition kill rate is transition kills divided by transition attack attempts. Phase comes from the contact `phase` field. `transition` marks a transition attempt.
+Transition kill rate is transition kills divided by transition attack attempts. Phase comes from the contact `phase` field. `transition` marks a transition attempt. `transitionKillsAfterDig` counts those transition kills in rallies where this team also recorded a successful dig.
+
+When a serve is followed by an opponent reception with a stored grade, that grade feeds `opponentReceptionGraded` and `opponentReceptionAverageGrade` on the serving team.
 
 Points conceded split opponent kills, aces and scoring blocks from this team's other errors. Each confirmed rally contributes one terminal cause.
 
 Defensive success is successful digs divided by reviewer assigned playable opportunities. Disputed and unassigned plays are reported separately.
 
 `unknownHitterKills` counts team kills whose hitter is unknown. `unreviewedRallies` counts rallies in scope that are not confirmed. `unknownContacts` counts confirmed non replay contacts with a null player.
+
+`attackByRotation`, `setByRotation` and `pointsByRotation` use that team's own pre rally rotation. The top level rotation filter still uses `rotationTeam`.
 
 ## Breakdown items
 
@@ -187,4 +208,4 @@ Correcting a player, outcome or grade and calling `match_stats` again rebuilds e
 
 ## Fixture
 
-`fixtures.full_match.full_match_project()` returns a fictional importable match. `fixtures.full_match_expected` holds independent scorebook totals. Tests reconcile set scores, team measures and verified player stats against that sheet, then apply edits and check coverage and unknowns.
+`fixtures.full_match.full_match_project()` returns a fictional importable match. `fixtures.full_match_expected` holds independent scorebook totals. Tests reconcile set scores, team measures, verified player stats and all six reference rotations, then apply edits and check coverage and unknowns.
