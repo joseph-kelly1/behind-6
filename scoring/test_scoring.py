@@ -1,5 +1,5 @@
 from scoring.rotations import next_rotation, server_player, walk_set
-from scoring.stats import verified_stats
+from scoring.stats import team_points_conceded, verified_stats
 
 
 def _set(rallies, first_server="home"):
@@ -115,7 +115,7 @@ def test_lone_serve_tag_cannot_earn_an_inferred_ace():
     assert stats[("home", "h1")]["aces"] == 0
 
 
-def test_confirmed_kill_and_dig_count_unknown_player_does_not():
+def test_confirmed_kill_and_dig_count_and_unknown_gets_a_null_row():
     stats = {
         (row["team"], row["playerId"]): row
         for row in verified_stats(
@@ -189,3 +189,67 @@ def test_confirmed_kill_and_dig_count_unknown_player_does_not():
     assert stats[("away", "a1")]["digs"] == 1
     assert stats[("away", "a1")]["kills"] == 0
     assert stats[("home", "h1")]["attacks"] == 0
+    assert stats[("home", None)]["attacks"] == 1
+    assert stats[("home", None)]["kills"] == 1
+
+
+def test_replay_contacts_are_skipped_and_errors_are_attack_errors_only():
+    stats = {
+        (row["team"], row["playerId"]): row
+        for row in verified_stats(
+            _project(
+                [
+                    {
+                        "id": "r1",
+                        "winner": "replay",
+                        "confirmed": True,
+                        "contacts": [
+                            {
+                                "id": "c1",
+                                "team": "home",
+                                "playerId": "h1",
+                                "skill": "serve",
+                                "outcome": "ace",
+                            }
+                        ],
+                    },
+                    {
+                        "id": "r2",
+                        "winner": "away",
+                        "confirmed": True,
+                        "contacts": [
+                            {
+                                "id": "c2",
+                                "team": "home",
+                                "playerId": "h1",
+                                "skill": "serve",
+                                "outcome": "error",
+                            },
+                            {
+                                "id": "c3",
+                                "team": "home",
+                                "playerId": "h2",
+                                "skill": "attack",
+                                "outcome": "error",
+                            },
+                        ],
+                    },
+                ]
+            )
+        )
+    }
+    assert stats[("home", "h1")]["aces"] == 0
+    assert stats[("home", "h1")]["errors"] == 0
+    assert stats[("home", "h1")]["pointsConceded"] == 1
+    assert stats[("home", "h2")]["errors"] == 1
+    conceded = team_points_conceded(
+        {
+            "rallies": [
+                {"confirmed": True, "winner": "away"},
+                {"confirmed": True, "winner": "away"},
+                {"confirmed": True, "winner": "replay"},
+                {"confirmed": True, "winner": "home"},
+            ]
+        }
+    )
+    assert conceded == {"home": 2, "away": 1}
