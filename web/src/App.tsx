@@ -460,8 +460,6 @@ export default function App() {
     setContactId(null)
     try {
       const next = await getSession()
-      setSession(next)
-      sessionRef.current = next
       if (needsClubLogin(next) || next.mode === 'club') {
         try {
           setClubs(await getClubs())
@@ -469,7 +467,14 @@ export default function App() {
           setClubs([])
         }
       }
+      setSession(next)
+      sessionRef.current = next
     } catch {
+      try {
+        setClubs(await getClubs())
+      } catch {
+        setClubs([])
+      }
       setSession({
         mode: 'club',
         user: null,

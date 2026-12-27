@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ClubSummary, Member, Policy, Role, Session } from '../schema.ts'
 
 type LoginProps = {
@@ -11,6 +11,13 @@ export function ClubLoginScreen({ clubs, error, onLogin }: LoginProps) {
   const [clubId, setClubId] = useState(clubs[0]?.id ?? '')
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
+  const selectedClub = clubId || clubs[0]?.id || ''
+
+  useEffect(() => {
+    if (!clubId && clubs[0]?.id) {
+      setClubId(clubs[0].id)
+    }
+  }, [clubId, clubs])
 
   return (
     <div className="app">
@@ -25,7 +32,7 @@ export function ClubLoginScreen({ clubs, error, onLogin }: LoginProps) {
         {error ? <p className="banner error" role="alert">{error}</p> : null}
         <label className="field">
           Club
-          <select aria-label="Club" value={clubId} onChange={(event) => setClubId(event.target.value)}>
+          <select aria-label="Club" value={selectedClub} onChange={(event) => setClubId(event.target.value)}>
             {clubs.map((club) => (
               <option key={club.id} value={club.id}>{club.name}</option>
             ))}
@@ -41,8 +48,8 @@ export function ClubLoginScreen({ clubs, error, onLogin }: LoginProps) {
         </label>
         <button
           className="primary"
-          disabled={!clubId || !name.trim() || password.length < 8}
-          onClick={() => onLogin({ clubId, name: name.trim(), password })}
+          disabled={!selectedClub || !name.trim() || password.length < 8}
+          onClick={() => onLogin({ clubId: selectedClub, name: name.trim(), password })}
         >
           Sign in
         </button>
