@@ -378,7 +378,7 @@ test('score correction, side change and checkpoint rewrite later rows', async ({
 
   await selectRally(page, 5)
   await page.getByRole('button', { name: `${project.home.name} won` }).click()
-  await page.getByRole('button', { name: 'Confirm point' }).click()
+  await page.getByRole('button', { name: 'Confirm point', exact: true }).click()
   await waitForSaved(page)
 
   const corrected = await getMatchReport(request, { setId: 'set-1' })

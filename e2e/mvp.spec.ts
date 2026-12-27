@@ -49,7 +49,7 @@ async function selectRallyById(page: Page, project: Project, rallyId: string): P
 }
 
 async function confirmCurrent(page: Page): Promise<void> {
-  const confirm = page.getByRole('button', { name: 'Confirm point' })
+  const confirm = page.getByRole('button', { name: 'Confirm point', exact: true })
   if (await confirm.isEnabled()) {
     await confirm.click()
   }
