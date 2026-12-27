@@ -1,0 +1,149 @@
+# Behind 6 Stage 2 contract
+
+This file is the shared Stage 2 contract for match stats, rotations, score changes and edit history. The first demo contract in `server/contract.md` still applies. Stage 2 adds optional fields and new endpoints. Old version 1 projects stay valid. Unknown extra keys on the project, sets, rallies, contacts and changes are preserved on save.
+
+The server worker owns `server/`, `scoring/rotations.py` and rotation tests. The stats worker owns `scoring/match_stats.py`, its tests and fixtures. The web worker owns `web/`.
+
+Substitution tracking, libero tracking and substitution limits are out of scope. Starting lineups stay the six serving slots for the whole set. Saved `substitution`, `libero` or `return` records, and saved `rules.maxSubstitutions` or `rules.allowLibero`, stay on the project if they are already stored. The walk ignores those records and does not change occupants.
+
+## Compatibility
+
+`GET /api/project`, `PUT /api/project` and `GET /api/report?setId=ID` keep their Stage 1 shapes. Report rows may include extra keys. A stale `revision` still returns HTTP 409 with `{detail, revision}`. `PUT` still increments `revision` by one and still forces `version` to 1.
+
+Lineups remain the starting six occupants in serving order. `homeRotation` and `awayRotation` remain the starting rotations. `firstServer` and `near` remain the starting server and camera side. Derived scores, rotations and sides come from the walk. Do not rewrite starting lineup fields.
+
+## Optional project fields
+
+```
+rules?: object
+rubricVersion?: string
+```
+
+`rules` is preserved when present. Stage 2 does not read substitution or libero settings from it.
+
+## Optional set fields
+
+```
+homeSetters?: number[]
+awaySetters?: number[]
+changes?: Change[]
+```
+
+Setter values are 1 based slot numbers. One or two setters are allowed.
+
+Each remaining change applies before the rally named by `rallyId`, in array order:
+
+```
+{
+  id: string,
+  rallyId: string,
+  kind: "switch" | "adjustment" | "sanction" | "checkpoint",
+  team?: "home" | "away",
+  slot?: number,
+  playerId?: string,
+  delta?: number,
+  homeScore?: number,
+  awayScore?: number,
+  reason?: string
+}
+```
+
+- `switch` toggles `near`.
+- `adjustment` changes the score without rotating. Use `team` plus `delta`, or set `homeScore` and `awayScore`.
+- `sanction` awards a point to the other team. Default `delta` is 1. If the sanctioned team was serving, the other team gains serve and rotates once.
+- `checkpoint` records the scorebook score before that rally. If the walked score differs, the set reports a conflict and then continues from the checkpoint score.
+
+A receiving win is still a side out and rotates that team once. The side out counts under the receiving rotation before the point. A serving win keeps order. A replay leaves score and serve order unchanged and does not advance rotation. Unconfirmed rallies do not move the score.
+
+If a winner is corrected, later scores and rotations are recomputed from the starting fields until the next checkpoint. Conflicts stay on the match report. Rally, contact and change IDs stay as saved.
+
+At 12 to 12, a receive in rotation four that wins stays attributed to rotation four. The next serve starts at 13 to 12 in rotation five. A replay does not advance that rotation.
+
+## Optional rally and contact fields
+
+`rally.cause` may be a string. It is the terminal point cause when a reviewer records one.
+
+Contacts may also carry:
+
+```
+type?: string
+target?: string
+tempo?: string
+linkedId?: string
+assist?: boolean
+opportunity?: boolean
+controlled?: boolean
+participants?: string[]
+blockCredit?: "solo" | "assist" | "touch" | "deflection" | "error"
+disputed?: boolean
+```
+
+`participants` is a list of player IDs. Extra contact keys stay on save.
+
+## Match report
+
+`GET /api/match-report` covers the full match. Optional query fields:
+
+- `setId`: limit set rows to one set. Unknown `setId` returns HTTP 404.
+- `rotationTeam`: reference side, `home` or `away`. Defaults to `home`. Any other value returns HTTP 400.
+- `rotation`: `1` through `6`. Omit it for every rally. Any other value returns HTTP 400.
+
+```
+{
+  sets: [{
+    id,
+    homeScore,
+    awayScore,
+    rows,
+    conflicts: string[],
+    complete
+  }],
+  stats
+}
+```
+
+Each row extends a Stage 1 report row:
+
+```
+{
+  rallyId, homeScore, awayScore, server, homeRotation, awayRotation,
+  homeLineup: string[],
+  awayLineup: string[],
+  near: "home" | "away",
+  serverPlayerId: string | null
+}
+```
+
+Scores, rotations, lineups, `near` and `serverPlayerId` are the values before that rally, after that rally's remaining changes. `homeLineup` and `awayLineup` are the starting occupants of the six serving slots. `serverPlayerId` is the occupant of the serving slot.
+
+Full set scores and walk rows stay on the match report. Rotation filters apply only to `stats`.
+
+`stats` is `scoring.match_stats.match_stats(project, set_id=None, rotation_team="home", rotation=None)` returned unchanged. The server maps `setId` to `set_id` and `rotationTeam` to `rotation_team`. Omit `setId` to pass `set_id=None`. Omit `rotation` to pass `rotation=None`.
+
+`players` and `teams` inside `stats` use the selected rotation filter. Both teams are filtered by the reference team's pre rally rotation. Opponent attacks while home is in rotation four appear when `rotationTeam` is `home` and `rotation` is `4`. Choose `rotationTeam=away` to use the opponent rotation as the reference.
+
+`stats.rotationRows` is `[{rotation, players, teams}, ...]` with six entries for rotations 1 through 6. Those rows use the same reference team and the same player and team row format. They do not change when `rotation` selects one bucket.
+
+Keep film links on contributing rally IDs. Empty denominators stay unavailable.
+
+Until the stats module accepts the rotation keyword arguments, the server still calls that signature. If the module is missing, `stats` is `null`.
+
+`GET /api/report?setId=ID` still returns Stage 1 keys. Its rows come from the same walk, so they include the new row keys.
+
+## History
+
+Every successful `PUT /api/project` stores the saved snapshot in the same SQLite transaction as the project row.
+
+`GET /api/history` returns `{ revisions: [{ revision, createdAt, summary }] }` newest first.
+
+`GET /api/history/{revision}` returns the full project snapshot for that revision. Unknown revisions return HTTP 404.
+
+Restore by reading a snapshot and sending it through the existing `PUT /api/project` with the current revision. That creates a new revision. History survives restart.
+
+An existing install migrates in place. Current project, media and reels stay. The current project is copied into history if that revision is missing.
+
+## Walk helper
+
+`scoring.rotations.walk_set(set_obj, project=None)` still returns `rows`, `homeScore`, `awayScore`, `homeRotation`, `awayRotation` and `server`. It also returns `conflicts`, `near`, `homeLineup` and `awayLineup` for the state after the last rally.
+
+Callers that only read Stage 1 keys keep working. `walk_set(set_obj)` remains valid.
