@@ -1,0 +1,117 @@
+.tracking-panel {
+  box-sizing: border-box;
+  width: min(100%, 960px);
+  max-width: 100%;
+  min-width: 0;
+  margin-inline: auto;
+  padding: clamp(12px, 2vw, 20px);
+  overflow-wrap: anywhere;
+}
+
+.tracking-panel > *,
+.tracking-panel .tracking-input,
+.tracking-panel .tracking-table-wrap {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.tracking-panel h2 {
+  margin: 2px 0 10px;
+}
+
+.tracking-panel h3 {
+  margin: 14px 0 4px;
+}
+
+.tracking-panel p {
+  margin: 4px 0;
+}
+
+.tracking-panel .tracking-switches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  align-items: center;
+  gap: 6px 14px;
+  width: min(100%, 660px);
+  min-width: 0;
+  margin: 2px 0 8px;
+}
+
+.tracking-panel .tracking-switches label {
+  min-width: 0;
+}
+
+.tracking-panel .tracking-switches p {
+  grid-column: 1 / -1;
+}
+
+.tracking-panel .row {
+  flex-wrap: wrap;
+  align-items: end;
+  min-width: 0;
+  max-width: 100%;
+  margin: 4px 0;
+}
+
+.tracking-panel .row > .field {
+  flex: 1 1 280px;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+
+.tracking-panel input[type='file'],
+.tracking-panel textarea {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.tracking-panel input[type='file'] {
+  min-height: 38px;
+}
+
+.tracking-panel textarea {
+  min-height: 220px;
+  resize: vertical;
+  font-family: ui-monospace, monospace;
+}
+
+.tracking-panel .primary {
+  width: fit-content;
+  max-width: 100%;
+}
+
+.tracking-panel .tracking-input {
+  margin: 6px 0;
+}
+
+.tracking-panel .tracking-input summary {
+  cursor: pointer;
+  margin: 4px 0;
+  font-weight: 600;
+}
+
+.tracking-panel .tracking-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+
+.tracking-panel .tracking-table-wrap table {
+  min-width: 680px;
+}
+
+@media (max-width: 520px) {
+  .tracking-panel .row > button {
+    flex: 0 1 auto;
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  .tracking-panel .primary {
+    width: 100%;
+  }
+}

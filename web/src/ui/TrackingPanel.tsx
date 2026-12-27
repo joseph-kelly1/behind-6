@@ -1,11 +1,27 @@
 import { useEffect, useState } from 'react'
 import { evaluateTracking, getTrackingFixtures, getTrackingSettings, saveTrackingSettings, type TrackingResponse, type TrackingSwitches } from '../tracking.ts'
 import type { MatchSet, Project, Session } from '../schema.ts'
+import './TrackingPanel.css'
 
 type Props = { session: Session; project: Project; currentSet: MatchSet; dirty: boolean }
 
 const OFF: TrackingSwitches = { playerTracking: false, jerseyReading: false, skillSuggestions: false }
 const SKILLS = ['attack', 'serve', 'reception', 'set', 'dig', 'block']
+
+function playerLabel(fixtureText: string, playerId: string): string {
+  try {
+    const fixture: unknown = JSON.parse(fixtureText)
+    if (fixture && typeof fixture === 'object' && 'players' in fixture && Array.isArray(fixture.players)) {
+      const player = fixture.players.find((item: unknown) => item && typeof item === 'object' && 'id' in item && item.id === playerId)
+      if (player && typeof player === 'object' && 'name' in player && typeof player.name === 'string' && player.name.trim()) {
+        return player.name
+      }
+    }
+  } catch {
+    return playerId
+  }
+  return playerId
+}
 
 export function TrackingPanel({ session, project, currentSet, dirty }: Props) {
   const [switches, setSwitches] = useState<TrackingSwitches>(OFF)
@@ -111,22 +127,22 @@ export function TrackingPanel({ session, project, currentSet, dirty }: Props) {
       {result.notices?.map((notice) => <p className="banner" role="status" key={notice}>{notice}</p>)}
       <h3>Tracks</h3>
       <div className="tracking-table-wrap"><table><thead><tr><th>Track</th><th>Frames</th><th>Jersey</th><th>Player</th><th>Jersey evidence</th></tr></thead><tbody>
-        {result.tracks.map((track) => <tr key={track.id}><td>{track.id}</td><td>{track.frames.length}</td><td>{track.jersey ?? 'Unknown'}</td><td>{track.playerId ?? 'Unknown'}</td><td>{Object.entries(track.jerseyEvidence).map(([jersey, confidence]) => `${jersey}: ${confidence.toFixed(2)}`).join(', ') || 'None'}</td></tr>)}
+        {result.tracks.map((track) => <tr key={track.id}><td>{track.id}</td><td>{track.frames.length}</td><td>{track.jersey ?? 'Unknown'}</td><td>{track.playerId ? playerLabel(fixtureText, track.playerId) : 'Unknown'}</td><td>{Object.entries(track.jerseyEvidence).map(([jersey, confidence]) => `${jersey}: ${confidence.toFixed(2)}`).join(', ') || 'None'}</td></tr>)}
         {result.tracks.length === 0 ? <tr><td colSpan={5}>No tracks available.</td></tr> : null}
       </tbody></table></div>
-      <h3>Skill evaluation</h3>
-      <div className="tracking-table-wrap"><table><thead><tr><th>Skill</th><th>Suggested</th><th>True positive</th><th>False positive</th><th>Precision</th><th>Coverage</th><th>Misses</th></tr></thead><tbody>
-        {SKILLS.map((skill) => { const row = result.evaluation.perSkill[skill]; return <tr key={skill}><th scope="row">{skill}</th><td>{row?.suggested ?? 0}</td><td>{row?.truePositive ?? 0}</td><td>{row?.falsePositive ?? 0}</td><td>{row?.precision == null ? 'Unavailable' : `${(row.precision * 100).toFixed(1)}%`}</td><td>{row?.coverage == null ? 'Unavailable' : `${(row.coverage * 100).toFixed(1)}%`}</td><td>{row?.misses ?? 0}</td></tr>})}
-      </tbody></table></div>
       <h3>Player identity evaluation</h3>
-      <p>{result.identityEvaluation.labeledTracks} labeled tracks. {result.identityEvaluation.misses} misses.</p>
+      <p>{result.identityEvaluation.labeledTracks} labeled tracks. {result.identityEvaluation.misses} misses. Empty denominators show unavailable.</p>
       <div className="tracking-table-wrap"><table><thead><tr><th>Labeled tracks</th><th>Identified</th><th>True positive</th><th>False positive</th><th>Precision</th><th>Coverage</th><th>Misses</th></tr></thead><tbody><tr>
         <td>{result.identityEvaluation.labeledTracks}</td><td>{result.identityEvaluation.identified}</td><td>{result.identityEvaluation.truePositive}</td><td>{result.identityEvaluation.falsePositive}</td>
         <td>{result.identityEvaluation.precision == null ? 'Unavailable' : `${(result.identityEvaluation.precision * 100).toFixed(1)}%`}</td>
         <td>{result.identityEvaluation.coverage == null ? 'Unavailable' : `${(result.identityEvaluation.coverage * 100).toFixed(1)}%`}</td><td>{result.identityEvaluation.misses}</td>
       </tr></tbody></table></div>
+      <h3>Skill evaluation</h3>
+      <div className="tracking-table-wrap"><table><thead><tr><th>Skill</th><th>Suggested</th><th>True positive</th><th>False positive</th><th>Precision</th><th>Coverage</th><th>Misses</th></tr></thead><tbody>
+        {SKILLS.map((skill) => { const row = result.evaluation.perSkill[skill]; return <tr key={skill}><th scope="row">{skill}</th><td>{row?.suggested ?? 0}</td><td>{row?.truePositive ?? 0}</td><td>{row?.falsePositive ?? 0}</td><td>{row?.precision == null ? 'Unavailable' : `${(row.precision * 100).toFixed(1)}%`}</td><td>{row?.coverage == null ? 'Unavailable' : `${(row.coverage * 100).toFixed(1)}%`}</td><td>{row?.misses ?? 0}</td></tr>})}
+      </tbody></table></div>
       <h3>Provisional suggestions</h3>
-      {result.suggestions.length ? <ul>{result.suggestions.map((item, index) => <li key={`${item.eventId}-${index}`}>{item.skill}, player {item.playerId}, {item.time ?? 'time unknown'} s, confidence {(item.confidence * 100).toFixed(0)}%</li>)}</ul> : <p>No suggestions. Check the enabled switches and observation evidence.</p>}
+      {result.suggestions.length ? <ul>{result.suggestions.map((item, index) => <li key={`${item.eventId}-${index}`}>{item.skill}, player {playerLabel(fixtureText, item.playerId)}, {item.time ?? 'time unknown'} s, confidence {(item.confidence * 100).toFixed(0)}%</li>)}</ul> : <p>No suggestions. Check the enabled switches and observation evidence.</p>}
       <p className="hint">{result.resets.length} track resets. Review all identity and skill suggestions before using them.</p>
     </> : null}
   </section>

@@ -17,10 +17,12 @@ describe('TrackingPanel', () => {
   it('loads a fictional example and renders skill precision, coverage, and misses', async () => {
     const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
       if (path === '/api/tracking/settings' && !init?.method) return json({ enabled: { playerTracking: true, jerseyReading: true, skillSuggestions: true } })
-      if (path === '/api/tracking/fixtures') return json({ fixtures: [{ id: 'fictional-clean', frames: [], labels: [] }] })
+      if (path === '/api/tracking/fixtures') return json({ fixtures: [{ id: 'fictional-clean', frames: [], labels: [], players: [{ id: 'p1', name: 'Ari', number: '7' }] }] })
       if (path === '/api/tracking/evaluate') return json({
-        reviewOnly: true, tracks: [], resets: [], suggestions: [], notices: [],
-        identityEvaluation: { labeledTracks: 0, identified: 0, truePositive: 0, falsePositive: 0, precision: null, coverage: null, misses: 0 },
+        reviewOnly: true,
+        tracks: [{ id: 1, frames: [0], jersey: '7', playerId: 'p1', jerseyEvidence: { '7': 0.8 } }], resets: [],
+        suggestions: [{ eventId: 'e1', skill: 'attack', playerId: 'p1', time: 1, confidence: 0.9, status: 'provisional' }], notices: [],
+        identityEvaluation: { labeledTracks: 1, identified: 1, truePositive: 1, falsePositive: 0, precision: 1, coverage: 1, misses: 0 },
         evaluation: { perSkill: { attack: { suggested: 1, truePositive: 1, falsePositive: 0, labeledEvents: 1, precision: 1, coverage: 1, misses: 0 } } },
       })
       return json({}, 404)
@@ -32,7 +34,9 @@ describe('TrackingPanel', () => {
     await user.click(await screen.findByRole('button', { name: 'Load fictional example' }))
     await user.click(screen.getByRole('button', { name: 'Evaluate observations' }))
     expect(await screen.findByRole('heading', { name: 'Skill evaluation' })).toBeInTheDocument()
-    expect(screen.getAllByText('100.0%')).toHaveLength(2)
+    expect(screen.getByRole('heading', { name: 'Player identity evaluation' })).toBeInTheDocument()
+    expect(screen.getByText(/attack, player Ari/)).toBeInTheDocument()
+    expect(screen.getAllByText('100.0%')).toHaveLength(4)
     expect(fetcher).toHaveBeenCalledWith('/api/tracking/evaluate', expect.objectContaining({ method: 'POST' }))
     await user.click(screen.getByText('Observation JSON input'))
     await user.type(screen.getByLabelText('Observation data'), ' ')
