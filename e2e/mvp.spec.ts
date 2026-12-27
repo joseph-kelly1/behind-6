@@ -59,6 +59,10 @@ function field(page: Page, label: string) {
   return page.locator('label.field').filter({ hasText: new RegExp(`^${label}`) })
 }
 
+function verifiedTotalsTable(page: Page) {
+  return page.locator('h2', { hasText: 'Verified totals' }).locator('xpath=following::table[1]')
+}
+
 test('01 clean install opens the sample without signup', async ({ page, request }) => {
   const project = await getProject(request)
   expect(project.home.players.length).toBeGreaterThanOrEqual(6)
@@ -389,7 +393,7 @@ test('05 pointer overlap lists matching plays and seeks the chosen rally', async
 test('06 verified stats ignore a lone serve and update after a kill correction', async ({ page, request }) => {
   const live = await getProject(request)
   await openView(page, 'Report')
-  const serverRow = page.locator('table').nth(1).locator('tbody tr').filter({ hasText: live.home.players[0]!.name })
+  const serverRow = verifiedTotalsTable(page).locator('tbody tr').filter({ hasText: live.home.players[0]!.name })
   const acesBefore = Number(await serverRow.locator('td').nth(6).innerText())
 
   await openView(page, 'Review')
@@ -406,7 +410,7 @@ test('06 verified stats ignore a lone serve and update after a kill correction',
 
   await openView(page, 'Report')
   const acesAfterLone = Number(
-    await page.locator('table').nth(1).locator('tbody tr').filter({ hasText: live.home.players[0]!.name }).locator('td').nth(6).innerText(),
+    await verifiedTotalsTable(page).locator('tbody tr').filter({ hasText: live.home.players[0]!.name }).locator('td').nth(6).innerText(),
   )
   expect(acesAfterLone).toBe(acesBefore)
 
@@ -418,8 +422,8 @@ test('06 verified stats ignore a lone serve and update after a kill correction',
   const hitter = afterInsert.home.players.find((player) => player.id === kill.playerId)
   await openView(page, 'Report')
   const hitterRow = hitter
-    ? page.locator('table').nth(1).locator('tbody tr').filter({ hasText: hitter.name })
-    : page.locator('table').nth(1).locator('tbody tr').filter({ hasText: 'Unknown' }).first()
+    ? verifiedTotalsTable(page).locator('tbody tr').filter({ hasText: hitter.name })
+    : verifiedTotalsTable(page).locator('tbody tr').filter({ hasText: 'Unknown' }).first()
   const killsBefore = Number(await hitterRow.locator('td').nth(2).innerText())
 
   await selectRallyById(page, afterInsert, killRally.id)
@@ -431,8 +435,8 @@ test('06 verified stats ignore a lone serve and update after a kill correction',
 
   await openView(page, 'Report')
   const row = hitter
-    ? page.locator('table').nth(1).locator('tbody tr').filter({ hasText: hitter.name })
-    : page.locator('table').nth(1).locator('tbody tr').filter({ hasText: 'Unknown' }).first()
+    ? verifiedTotalsTable(page).locator('tbody tr').filter({ hasText: hitter.name })
+    : verifiedTotalsTable(page).locator('tbody tr').filter({ hasText: 'Unknown' }).first()
   await expect(row.locator('td').nth(2)).toHaveText(String(killsBefore - 1))
   const errorsAfter = Number(await row.locator('td').nth(3).innerText())
   expect(errorsAfter).toBeGreaterThan(0)
@@ -549,7 +553,7 @@ test('08 complete the set and roundtrip project JSON', async ({ page, request })
   await page.locator('label.field', { hasText: 'Restore project JSON' }).locator('input').setInputFiles(exportPath)
   await expect(page.getByText(/Project restored from JSON/)).toBeVisible()
   await waitForSaved(page)
-  await expect(page.getByText(beforeExport.name)).toBeVisible()
+  await expect(page.locator('header.topbar')).toContainText(beforeExport.name)
 
   const restored = await getProject(request)
   expect(comparableProject(restored)).toEqual(comparableProject(beforeExport))

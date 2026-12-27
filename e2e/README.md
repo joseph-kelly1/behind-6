@@ -19,7 +19,7 @@ From the repository root:
 bash e2e/run.sh
 ```
 
-The script builds `web/`, starts Uvicorn on `127.0.0.1` with a free port, seeds a temp data directory, and runs `e2e/mvp.spec.ts`.
+The script builds `web/`, starts Uvicorn on `127.0.0.1` with a free port, seeds a temp data directory, and runs every `e2e/*.spec.ts` file, including the MVP checks and the Stage 2 checks.
 
 Useful overrides:
 
@@ -47,5 +47,19 @@ bash e2e/run.sh mvp.spec.ts -g "named filter"
 6. A lone serve tag does not become an ace. Correcting a kill updates verified totals.
 7. A named filter can match two attacks in one rally and still export one clip. The confirmed reel and manifest download.
 8. Completing a set after the score check, then exporting and restoring JSON, keeps scores, timestamps, grades and locations.
+
+Stage 2 checks, in `e2e/stage2.spec.ts`:
+
+9. Review has side changes, checkpoints, adjustments and sanctions, and no substitution or libero controls. Saved substitution records do not change the starting six.
+10. A side out stays on the receiving rotation. The next rally uses the advanced rotation. A replay leaves score and rotation unchanged.
+11. At 12 to 12, a receive in rotation four that wins stays on rotation four. The next serve is rotation five. A later replay does not advance it.
+12. Verified player totals cover serve, reception, set, attack, block and dig. Assist and solo block credit update after review.
+13. The rotation table lists rotations 1 through 6 and sorts by rotation or scored points.
+14. A rotation filter uses the chosen reference team, applies to both teams, and keeps opponent attacks in our rotation.
+15. This set totals and whole match totals stay distinct.
+16. A contributing rally opens Review and seeks the film to that rally start.
+17. A winner correction, side switch, matching checkpoint, conflicting checkpoint and score adjustment rewrite later rows.
+18. Restoring an earlier revision writes a new save and keeps the old snapshots.
+19. The fictional full match reconciles 25 to 21, 22 to 25 and 15 to 13, plus independent six skill counts.
 
 The tests generate their own short MP4 files. They do not use club footage.
