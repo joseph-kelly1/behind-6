@@ -1,19 +1,52 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ApiError,
+  backupUrl,
+  createClub,
+  createMember,
+  deletePlaylist,
+  downloadApiFile,
+  exportCsvUrl,
+  getClubs,
+  getCorrections,
   getHistory,
   getHistoryRevision,
   getMatchReport,
+  getMembers,
+  getPlaylists,
   getProject,
   getReport,
+  getSession,
   getTiming,
+  loginClub,
+  logoutClub,
+  patchCorrection,
+  patchMember,
+  patchPolicy,
   postCalibrate,
+  postCorrection,
+  postPlaylist,
   postReel,
+  postRestore,
   postSuggestions,
   postVideo,
   putProject,
+  setupClub,
+  transferClub,
   videoUrl,
 } from './api.ts'
+import {
+  canAdmin,
+  canBackup,
+  canEditProject,
+  canExport,
+  canReviewCorrections,
+  canSavePlaylist,
+  canSuggestCorrection,
+  canUpload,
+  LOCAL_SESSION,
+  needsClubLogin,
+} from './domain/access.ts'
 import { calibratePoint, fromDisplayPoint, resolvedEnd, type CourtView } from './domain/court.ts'
 import { matchingRallies, saveFilter, uniqueRallyIntervals, type FilterCriteria } from './domain/filters.ts'
 import { matchStats, type MatchStats } from './domain/matchStats.ts'
@@ -44,10 +77,11 @@ import {
 import { applySuggestions, insertRally, mergeWithNext, rallyAtTime, splitRally, trimRally } from './domain/timeline.ts'
 import { clampTime, stepTime } from './domain/video.ts'
 import { newId } from './ids.ts'
-import { downloadText, exportProjectJson, loadLocalProject, loadLocalTimes, restoreProjectJson, saveLocalProject, saveLocalTimes, stampRevision } from './persist.ts'
+import { clearPrivateCache, downloadText, exportProjectJson, loadLocalProject, loadLocalTimes, restoreProjectJson, saveLocalProject, saveLocalTimes, stampRevision } from './persist.ts'
 import { cloneSample } from './sample.ts'
-import type { HistoryRevision, MatchReport, MatchSet, Project, Rally, Report, Side, Skill } from './schema.ts'
+import type { ClubSummary, Correction, HistoryRevision, MatchReport, MatchSet, Member, Playlist, Policy, Project, Rally, Report, Session, Side, Skill } from './schema.ts'
 import { BulkReviewPanel } from './ui/BulkReviewPanel.tsx'
+import { ClubAdminPanel, ClubLoginScreen, ClubSetupPanel } from './ui/ClubScreens.tsx'
 import { CourtDiagram, pathsForSet } from './ui/CourtDiagram.tsx'
 import { HistoryPanel } from './ui/HistoryPanel.tsx'
 import { localOrRemoteStats, MatchStatsPanel } from './ui/MatchStatsPanel.tsx'
@@ -103,9 +137,19 @@ export default function App() {
   const [inspecting, setInspecting] = useState<number | null>(null)
   const [reelLinks, setReelLinks] = useState<{ url: string; manifestUrl: string } | null>(null)
   const [modelsOn, setModelsOn] = useState(true)
+  const [suggestionsLocal, setSuggestionsLocal] = useState(true)
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>('all')
   const [selectedRallyIds, setSelectedRallyIds] = useState<string[]>([])
   const [batchSkipped, setBatchSkipped] = useState<SkipReason[]>([])
+  const [session, setSession] = useState<Session>(LOCAL_SESSION)
+  const [clubs, setClubs] = useState<ClubSummary[]>([])
+  const [members, setMembers] = useState<Member[]>([])
+  const [playlists, setPlaylists] = useState<Playlist[]>([])
+  const [corrections, setCorrections] = useState<Correction[]>([])
+  const [correctionNote, setCorrectionNote] = useState('')
+  const [includeMedia, setIncludeMedia] = useState(false)
+  const [restoreReady, setRestoreReady] = useState(false)
+  const [loginError, setLoginError] = useState<string | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const saveTimer = useRef<number | null>(null)
   const projectRef = useRef<Project | null>(null)
@@ -114,9 +158,17 @@ export default function App() {
   const revisionRef = useRef(1)
   const saveGeneration = useRef(0)
   const pendingSeek = useRef<number | null>(null)
+  const sessionRef = useRef<Session>(LOCAL_SESSION)
   projectRef.current = project
   sourceRef.current = source
   timesRef.current = timesByVideo
+  sessionRef.current = session
+  const canEdit = canEditProject(session)
+  const uploadAllowed = canUpload(session)
+  const exportAllowed = canExport(session)
+  const adminAllowed = canAdmin(session)
+  const detectionEnabled = modelsOn && session.policy.ballDetection
+  const suggestionsEnabled = modelsOn && suggestionsLocal && session.policy.rallySuggestions
 
   const currentSet = project ? findSet(project, setId) ?? project.sets[0] ?? null : null
   const currentRally = currentSet?.rallies.find((rally) => rally.id === rallyId) ?? (currentSet ? rallyAtTime(currentSet, playhead) : null)
@@ -127,7 +179,30 @@ export default function App() {
   useEffect(() => {
     let cancelled = false
     ;(async () => {
-      setTimesByVideo(loadLocalTimes())
+      let nextSession = LOCAL_SESSION
+      try {
+        nextSession = await getSession()
+      } catch {
+        nextSession = LOCAL_SESSION
+      }
+      if (cancelled) return
+      setSession(nextSession)
+      sessionRef.current = nextSession
+      if (needsClubLogin(nextSession)) {
+        clearPrivateCache()
+        setProject(null)
+        setTimesByVideo({})
+        try {
+          setClubs(await getClubs())
+        } catch {
+          setClubs([])
+        }
+        setStatus('Sign in to open club film')
+        return
+      }
+      if (nextSession.mode === 'local') {
+        setTimesByVideo(loadLocalTimes())
+      }
       try {
         const remote = await getProject()
         if (cancelled) return
@@ -135,8 +210,21 @@ export default function App() {
         revisionRef.current = remote.revision
         setSource('api')
         setSetId(remote.sets[0]?.id ?? '')
-        setStatus('Loaded from the local server')
-      } catch {
+        setStatus(nextSession.mode === 'club' ? `Loaded ${nextSession.club?.name ?? 'club'} film` : 'Loaded from the local server')
+      } catch (caught) {
+        if (caught instanceof ApiError && (caught.status === 401 || caught.status === 403)) {
+          if (nextSession.mode === 'club') {
+            clearPrivateCache()
+            setProject(null)
+            setSession({ ...nextSession, user: null, club: null, owner: false })
+            setStatus('Sign in to open club film')
+            return
+          }
+        }
+        if (nextSession.mode === 'club') {
+          setError('Could not load the club project.')
+          return
+        }
         const local = loadLocalProject() ?? cloneSample()
         if (cancelled) return
         setProject(local)
@@ -227,6 +315,8 @@ export default function App() {
       } else if (event.key === 'ArrowRight' || event.key === '.') {
         event.preventDefault()
         step(1)
+      } else if (!canEditProject(sessionRef.current)) {
+        return
       } else if (event.key === '1' || event.key === 'h') {
         markWinner('home')
       } else if (event.key === '2' || event.key === 'a') {
@@ -306,6 +396,10 @@ export default function App() {
   }, [view, source, project?.revision])
 
   useEffect(() => {
+    void refreshClubLists()
+  }, [session.mode, session.user?.id, project?.revision])
+
+  useEffect(() => {
     if (!project || source !== 'api') {
       return
     }
@@ -350,17 +444,75 @@ export default function App() {
     video.addEventListener('loadedmetadata', apply, { once: true })
   }
 
+  async function expireClubSession() {
+    clearPrivateCache()
+    setProject(null)
+    setUndo([])
+    setTimesByVideo({})
+    setHistoryRows([])
+    setPlaylists([])
+    setCorrections([])
+    setMembers([])
+    setReelLinks(null)
+    setConflict(null)
+    setDirty(false)
+    setRallyId(null)
+    setContactId(null)
+    try {
+      const next = await getSession()
+      setSession(next)
+      sessionRef.current = next
+      if (needsClubLogin(next) || next.mode === 'club') {
+        try {
+          setClubs(await getClubs())
+        } catch {
+          setClubs([])
+        }
+      }
+    } catch {
+      setSession({
+        mode: 'club',
+        user: null,
+        club: null,
+        owner: false,
+        policy: { ballDetection: false, rallySuggestions: false, playerUpload: false, playerExport: false },
+      })
+    }
+    setStatus('Sign in to open club film')
+    setError('The club session ended. Private film was cleared from this browser.')
+  }
+
+  async function openClubProject(nextSession: Session) {
+    setSession(nextSession)
+    sessionRef.current = nextSession
+    setLoginError(null)
+    const remote = await getProject()
+    setProject(remote)
+    revisionRef.current = remote.revision
+    setSource('api')
+    setSetId(remote.sets[0]?.id ?? '')
+    setRallyId(null)
+    setUndo([])
+    setStatus(`Loaded ${nextSession.club?.name ?? 'club'} film`)
+  }
+
   async function persistLatest() {
     const next = projectRef.current
     if (!next) {
       return
     }
     const generation = saveGeneration.current
-    saveLocalProject(next)
-    saveLocalTimes(timesRef.current)
+    if (sessionRef.current.mode === 'local') {
+      saveLocalProject(next)
+      saveLocalTimes(timesRef.current)
+    }
     if (sourceRef.current !== 'api') {
       setDirty(false)
       setSaveNote('Saved in this browser')
+      return
+    }
+    if (!canEditProject(sessionRef.current)) {
+      setDirty(false)
       return
     }
     try {
@@ -374,6 +526,17 @@ export default function App() {
       setDirty(false)
       setSaveNote(`Saved revision ${saved.revision}`)
     } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        if (sessionRef.current.mode === 'club') {
+          void expireClubSession()
+          return
+        }
+      }
+      if (caught instanceof ApiError && caught.status === 403) {
+        setError('This role cannot save the project.')
+        setStatus('Save blocked')
+        return
+      }
       if (caught instanceof ApiError && caught.status === 409) {
         try {
           const latest = await getProject()
@@ -391,6 +554,10 @@ export default function App() {
   }
 
   function commit(next: Project) {
+    if (!canEditProject(sessionRef.current)) {
+      setError('This role can watch film and send suggestions. A coach saves the edit.')
+      return
+    }
     saveGeneration.current += 1
     if (project) {
       setUndo((stack) => [...stack.slice(-49), project])
@@ -407,6 +574,7 @@ export default function App() {
   }
 
   function undoLast() {
+    if (!canEditProject(sessionRef.current)) return
     const previous = undo[undo.length - 1]
     if (!previous) return
     saveGeneration.current += 1
@@ -482,6 +650,10 @@ export default function App() {
 
   async function attachFilm(file: File, mode: 'fresh' | 'relink') {
     if (!project || !currentSet) return
+    if (!canUpload(sessionRef.current)) {
+      setError('This role cannot upload film.')
+      return
+    }
     try {
       const imported = await postVideo(file)
       setTimesByVideo((current) => ({ ...current, [imported.videoId]: imported.times }))
@@ -516,6 +688,14 @@ export default function App() {
       setError('Detection is off. Insert, split and trim rallies by hand.')
       return
     }
+    if (!suggestionsLocal || !sessionRef.current.policy.rallySuggestions || (!file && !sessionRef.current.policy.ballDetection)) {
+      setError('Analysis is off. Insert, split and trim rallies by hand.')
+      return
+    }
+    if (!canEditProject(sessionRef.current)) {
+      setError('This role cannot change rally cuts.')
+      return
+    }
     if (!currentSet?.videoId) {
       setError('Import a video into this set before asking for rally suggestions.')
       return
@@ -530,6 +710,10 @@ export default function App() {
   }
 
   async function renderReel() {
+    if (!canExport(sessionRef.current)) {
+      setError('This role cannot export film.')
+      return
+    }
     const intervals = uniqueRallyIntervals(matches).filter((item) => item.videoId === currentSet?.videoId)
     const videoId = currentSet?.videoId
     if (!videoId) {
@@ -556,6 +740,7 @@ export default function App() {
 
   function placeCourtPoint(display: { x: number; y: number }) {
     if (!project || !currentSet || !currentRally || !currentContact) return
+    if (!canEditProject(sessionRef.current)) return
     const point = fromDisplayPoint(display, currentRowNear(), courtView)
     const patch = placeEnd ? { end: point } : { origin: point }
     mutateSet(updateContact(currentSet, currentRally.id, currentContact.id, patch))
@@ -584,6 +769,10 @@ export default function App() {
   }
 
   async function restoreFile(file: File) {
+    if (!canEditProject(sessionRef.current)) {
+      setError('This role cannot restore a project.')
+      return
+    }
     try {
       const restored = restoreProjectJson(await file.text())
       if (sourceRef.current === 'api') {
@@ -601,6 +790,52 @@ export default function App() {
     } catch {
       setError('That file is not a Behind 6 project.')
     }
+  }
+
+  async function refreshClubLists() {
+    if (sessionRef.current.mode !== 'club' || !sessionRef.current.user) {
+      setMembers([])
+      setPlaylists([])
+      setCorrections([])
+      return
+    }
+    try {
+      setPlaylists(await getPlaylists())
+    } catch {
+      setPlaylists([])
+    }
+    try {
+      setCorrections(await getCorrections())
+    } catch {
+      setCorrections([])
+    }
+    if (canAdmin(sessionRef.current) || sessionRef.current.user) {
+      try {
+        setMembers(await getMembers())
+      } catch {
+        setMembers([])
+      }
+    }
+  }
+
+  if (needsClubLogin(session)) {
+    return (
+      <ClubLoginScreen
+        clubs={clubs}
+        error={loginError ?? error}
+        onLogin={(input) => {
+          void (async () => {
+            try {
+              const next = await loginClub(input)
+              await openClubProject(next)
+              await refreshClubLists()
+            } catch {
+              setLoginError('That club, name or password did not match.')
+            }
+          })()
+        }}
+      />
+    )
   }
 
   if (!project || !currentSet || !scored) {
@@ -662,6 +897,10 @@ export default function App() {
   }
 
   async function restoreRevision(revision: number) {
+    if (!canEditProject(sessionRef.current)) {
+      setError('This role cannot restore a revision.')
+      return
+    }
     try {
       const snapshot = await getHistoryRevision(revision)
       if (sourceRef.current === 'api') {
@@ -695,7 +934,10 @@ export default function App() {
       <header className="topbar">
         <div className="brand">
           <h1>Behind 6</h1>
-          <small>{project.name} · {source === 'api' ? 'server project' : 'local sample'}</small>
+          <small>
+            {project.name} · {source === 'api' ? 'server project' : 'local sample'}
+            {session.mode === 'club' && session.user ? ` · ${session.club?.name ?? 'Club'} · ${session.user.name} · ${session.user.role}` : ''}
+          </small>
         </div>
         <nav className="nav" aria-label="Main views">
           {(['review', 'court', 'report', 'team', 'backup'] as View[]).map((item) => (
@@ -704,6 +946,22 @@ export default function App() {
             </button>
           ))}
         </nav>
+        {session.mode === 'club' ? (
+          <button
+            onClick={() => {
+              void (async () => {
+                try {
+                  await logoutClub()
+                } catch {
+                  // Clear local copies even if the logout call fails.
+                }
+                await expireClubSession()
+              })()
+            }}
+          >
+            Sign out
+          </button>
+        ) : null}
       </header>
 
       {error ? <p className="banner error" role="alert">{error}</p> : null}
@@ -724,20 +982,29 @@ export default function App() {
         <div className="row">
           <label className="field">
             Import video into a fresh set
-            <input type="file" accept="video/*" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importVideo(file) }} />
+            <input type="file" accept="video/*" disabled={!uploadAllowed} onChange={(event) => { const file = event.target.files?.[0]; if (file) void importVideo(file) }} />
           </label>
           <label className="field">
             Relink film on this set
-            <input type="file" accept="video/*" onChange={(event) => { const file = event.target.files?.[0]; if (file) void attachFilm(file, 'relink') }} />
+            <input type="file" accept="video/*" disabled={!uploadAllowed} onChange={(event) => { const file = event.target.files?.[0]; if (file) void attachFilm(file, 'relink') }} />
           </label>
-          <button aria-pressed={modelsOn} onClick={() => setModelsOn((value) => !value)}>{modelsOn ? 'Detection on' : 'Detection off'}</button>
-          <button onClick={() => void loadSuggestions()} disabled={!currentSet.videoId || !modelsOn}>Run local detector</button>
+          <button aria-pressed={detectionEnabled} onClick={() => setModelsOn((value) => !value)} disabled={!session.policy.ballDetection}>
+            {detectionEnabled ? 'Detection on' : 'Detection off'}
+          </button>
+          <button onClick={() => setSuggestionsLocal((value) => !value)} aria-pressed={suggestionsEnabled} disabled={!session.policy.rallySuggestions}>
+            {suggestionsEnabled ? 'Suggestions on' : 'Suggestions off'}
+          </button>
+          <button onClick={() => void loadSuggestions()} disabled={!currentSet.videoId || !detectionEnabled || !suggestionsEnabled || !canEdit}>Run local detector</button>
           <label className="field">
             Import starter proposals
-            <input type="file" accept=".json,.csv,application/json,text/csv" onChange={(event) => { const file = event.target.files?.[0]; if (file) void loadSuggestions(file) }} />
+            <input type="file" accept=".json,.csv,application/json,text/csv" disabled={!canEdit} onChange={(event) => { const file = event.target.files?.[0]; if (file) void loadSuggestions(file) }} />
           </label>
         </div>
-        <p className="hint">Manual cuts stay available with detection off. Relink keeps the restored cuts. Space plays, arrows step frames, 1 or 2 marks the winner, Z undoes.</p>
+        <p className="hint">
+          {detectionEnabled || suggestionsEnabled
+            ? 'Manual cuts stay available with detection off. Relink keeps the restored cuts. Space plays, arrows step frames, 1 or 2 marks the winner, Z undoes.'
+            : 'Manual review is on. Insert, split and trim rallies by hand. Scoring, reports and export still work with every model off.'}
+        </p>
       </div>
 
       {view === 'review' ? (
@@ -782,7 +1049,7 @@ export default function App() {
               selectedCount={selectedRallyIds.length}
               visibleCount={shownRallies.length}
               skipped={batchSkipped}
-              canEdit
+              canEdit={canEdit}
               homeName={project.home.name}
               awayName={project.away.name}
               onFilter={(next) => {
@@ -840,11 +1107,11 @@ export default function App() {
               <button onClick={() => step(-1)}>Previous frame</button>
               <button onClick={() => step(1)}>Next frame</button>
               <span className="hint">{playhead.toFixed(2)}s / {(currentSet.duration || 0).toFixed(2)}s</span>
-              <button onClick={() => mutateSet(insertRally(currentSet, playhead))}>Insert rally</button>
-              <button onClick={() => currentRally && mutateSet(splitRally(currentSet, currentRally.id, playhead))} disabled={!currentRally}>Split</button>
-              <button onClick={() => currentRally && mutateSet(mergeWithNext(currentSet, currentRally.id))} disabled={!currentRally}>Merge next</button>
-              <button onClick={() => currentRally && mutateSet(trimRally(currentSet, currentRally.id, playhead, currentRally.end))} disabled={!currentRally}>Trim start</button>
-              <button onClick={() => currentRally && mutateSet(trimRally(currentSet, currentRally.id, currentRally.start, playhead))} disabled={!currentRally}>Trim end</button>
+              <button onClick={() => mutateSet(insertRally(currentSet, playhead))} disabled={!canEdit}>Insert rally</button>
+              <button onClick={() => currentRally && mutateSet(splitRally(currentSet, currentRally.id, playhead))} disabled={!currentRally || !canEdit}>Split</button>
+              <button onClick={() => currentRally && mutateSet(mergeWithNext(currentSet, currentRally.id))} disabled={!currentRally || !canEdit}>Merge next</button>
+              <button onClick={() => currentRally && mutateSet(trimRally(currentSet, currentRally.id, playhead, currentRally.end))} disabled={!currentRally || !canEdit}>Trim start</button>
+              <button onClick={() => currentRally && mutateSet(trimRally(currentSet, currentRally.id, currentRally.start, playhead))} disabled={!currentRally || !canEdit}>Trim end</button>
             </div>
             <div
               className="timeline"
@@ -877,16 +1144,17 @@ export default function App() {
               <div className="stack">
                 <p className="hint">{currentRally.start.toFixed(2)}s to {currentRally.end.toFixed(2)}s</p>
                 <div className="row">
-                  <button onClick={() => markWinner('home')}>{project.home.name} won</button>
-                  <button onClick={() => markWinner('away')}>{project.away.name} won</button>
-                  <button onClick={() => markWinner('replay')}>Replay</button>
+                  <button onClick={() => markWinner('home')} disabled={!canEdit}>{project.home.name} won</button>
+                  <button onClick={() => markWinner('away')} disabled={!canEdit}>{project.away.name} won</button>
+                  <button onClick={() => markWinner('replay')} disabled={!canEdit}>Replay</button>
                 </div>
-                <button className="primary" onClick={confirmRally} disabled={!currentRally.winner}>Confirm point</button>
-                <button onClick={() => applyBatch(unconfirmSelected(currentSet, [currentRally.id]))} disabled={!currentRally.confirmed}>Unconfirm point</button>
+                <button className="primary" onClick={confirmRally} disabled={!currentRally.winner || !canEdit}>Confirm point</button>
+                <button onClick={() => applyBatch(unconfirmSelected(currentSet, [currentRally.id]))} disabled={!currentRally.confirmed || !canEdit}>Unconfirm point</button>
                 <label className="field">Point cause
                   <select
                     aria-label="Point cause"
                     value={currentRally.cause ?? ''}
+                    disabled={!canEdit}
                     onChange={(event) => mutateSet(updateRally(currentSet, currentRally.id, { cause: event.target.value || null }))}
                   >
                     <option value="">Unset</option>
@@ -898,14 +1166,14 @@ export default function App() {
                 <div className="stack">
                   <strong>Before this rally</strong>
                   <div className="row">
-                    <button onClick={() => mutateSet(addSetChange(currentSet, { id: newId(), rallyId: currentRally.id, kind: 'switch', reason: 'side change' }))}>Switch sides</button>
-                    <button onClick={() => mutateSet(addSetChange(currentSet, { id: newId(), rallyId: currentRally.id, kind: 'checkpoint', homeScore: currentRow?.homeScore ?? 0, awayScore: currentRow?.awayScore ?? 0, reason: 'scorebook' }))}>Add checkpoint</button>
+                    <button onClick={() => mutateSet(addSetChange(currentSet, { id: newId(), rallyId: currentRally.id, kind: 'switch', reason: 'side change' }))} disabled={!canEdit}>Switch sides</button>
+                    <button onClick={() => mutateSet(addSetChange(currentSet, { id: newId(), rallyId: currentRally.id, kind: 'checkpoint', homeScore: currentRow?.homeScore ?? 0, awayScore: currentRow?.awayScore ?? 0, reason: 'scorebook' }))} disabled={!canEdit}>Add checkpoint</button>
                   </div>
                   <div className="grid-2">
-                    <button onClick={() => mutateSet(addSetChange(currentSet, { id: newId(), rallyId: currentRally.id, kind: 'adjustment', team: 'home', delta: 1, reason: 'score adjustment' }))}>{project.home.name} +1</button>
-                    <button onClick={() => mutateSet(addSetChange(currentSet, { id: newId(), rallyId: currentRally.id, kind: 'adjustment', team: 'away', delta: 1, reason: 'score adjustment' }))}>{project.away.name} +1</button>
-                    <button onClick={() => mutateSet(addSetChange(currentSet, { id: newId(), rallyId: currentRally.id, kind: 'sanction', team: 'home', reason: 'sanction' }))}>Sanction {project.home.name}</button>
-                    <button onClick={() => mutateSet(addSetChange(currentSet, { id: newId(), rallyId: currentRally.id, kind: 'sanction', team: 'away', reason: 'sanction' }))}>Sanction {project.away.name}</button>
+                    <button onClick={() => mutateSet(addSetChange(currentSet, { id: newId(), rallyId: currentRally.id, kind: 'adjustment', team: 'home', delta: 1, reason: 'score adjustment' }))} disabled={!canEdit}>{project.home.name} +1</button>
+                    <button onClick={() => mutateSet(addSetChange(currentSet, { id: newId(), rallyId: currentRally.id, kind: 'adjustment', team: 'away', delta: 1, reason: 'score adjustment' }))} disabled={!canEdit}>{project.away.name} +1</button>
+                    <button onClick={() => mutateSet(addSetChange(currentSet, { id: newId(), rallyId: currentRally.id, kind: 'sanction', team: 'home', reason: 'sanction' }))} disabled={!canEdit}>Sanction {project.home.name}</button>
+                    <button onClick={() => mutateSet(addSetChange(currentSet, { id: newId(), rallyId: currentRally.id, kind: 'sanction', team: 'away', reason: 'sanction' }))} disabled={!canEdit}>Sanction {project.away.name}</button>
                   </div>
                   {(currentSet.changes ?? []).filter((change) => change.rallyId === currentRally.id && change.kind !== 'substitution' && change.kind !== 'libero' && change.kind !== 'return').map((change) => (
                     <p className="hint" key={change.id}>{change.kind}{change.reason ? ` · ${change.reason}` : ''}</p>
@@ -915,6 +1183,7 @@ export default function App() {
                   Add contact
                   <select
                     defaultValue=""
+                    disabled={!canEdit}
                     onChange={(event) => {
                       const skill = event.target.value as Skill
                       if (!skill) return
@@ -945,6 +1214,7 @@ export default function App() {
                       contact={currentContact}
                       onCourtIds={onCourtIds}
                       onChange={mutateSet}
+                      disabled={!canEdit}
                     />
                     <p className="hint">
                       Origin {currentContact.origin ? `${currentContact.origin.x.toFixed(1)}, ${currentContact.origin.y.toFixed(1)}` : 'unknown'}
@@ -952,13 +1222,55 @@ export default function App() {
                       End {resolvedEnd(currentContact, currentRally.contacts) ? 'linked or placed' : 'unknown'}
                     </p>
                     <div className="row">
-                      <button onClick={() => { setEditCourt(true); setPlaceEnd(false); setView('court') }}>Place origin</button>
-                      <button onClick={() => { setEditCourt(true); setPlaceEnd(true); setView('court') }}>Place end</button>
+                      <button onClick={() => { setEditCourt(true); setPlaceEnd(false); setView('court') }} disabled={!canEdit}>Place origin</button>
+                      <button onClick={() => { setEditCourt(true); setPlaceEnd(true); setView('court') }} disabled={!canEdit}>Place end</button>
                     </div>
                   </div>
                 ) : <p className="hint">Add a contact, then place it on the court.</p>}
               </div>
-            ) : <p className="hint">Select a rally on the timeline or insert one at the playhead.</p>}
+              ) : <p className="hint">Select a rally on the timeline or insert one at the playhead.</p>}
+            {currentRally && canSuggestCorrection(session) ? (
+              <div className="stack">
+                <strong>Suggest a correction</strong>
+                <label className="field">Note
+                  <input aria-label="Correction note" value={correctionNote} onChange={(event) => setCorrectionNote(event.target.value)} />
+                </label>
+                <button
+                  disabled={!correctionNote.trim()}
+                  onClick={() => {
+                    void (async () => {
+                      try {
+                        await postCorrection({ rallyId: currentRally.id, note: correctionNote.trim() })
+                        setCorrectionNote('')
+                        await refreshClubLists()
+                        setStatus('Correction sent for review. The saved project is unchanged.')
+                      } catch {
+                        setError('Could not send that correction.')
+                      }
+                    })()
+                  }}
+                >
+                  Send correction
+                </button>
+              </div>
+            ) : null}
+            {corrections.length > 0 ? (
+              <div className="stack">
+                <strong>Correction suggestions</strong>
+                {corrections.map((item) => (
+                  <div key={item.id} className="stack">
+                    <p className="hint">{item.authorName ?? 'Member'} · {item.status} · {item.note}</p>
+                    {canReviewCorrections(session) && item.status === 'open' ? (
+                      <div className="row">
+                        <button onClick={() => void patchCorrection(item.id, 'accepted').then(() => refreshClubLists())}>Accept note</button>
+                        <button onClick={() => void patchCorrection(item.id, 'rejected').then(() => refreshClubLists())}>Reject note</button>
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
+                <p className="hint">Accepting a note does not rewrite the project. Save the actual edit after you review the film.</p>
+              </div>
+            ) : null}
           </aside>
         </div>
       ) : null}
@@ -980,7 +1292,7 @@ export default function App() {
               </select>
               <button aria-pressed={courtView === 'team'} onClick={() => setCourtView('team')}>Team view</button>
               <button aria-pressed={courtView === 'camera'} onClick={() => setCourtView('camera')}>Camera view</button>
-              <button aria-pressed={editCourt} onClick={() => setEditCourt((value) => !value)}>{editCourt ? 'Editing court' : 'Select paths'}</button>
+              <button aria-pressed={editCourt} onClick={() => setEditCourt((value) => !value)} disabled={!canEdit}>{editCourt ? 'Editing court' : 'Select paths'}</button>
             </div>
           </div>
           <p className="hint">
@@ -995,7 +1307,7 @@ export default function App() {
             view={courtView}
             homeName={project.home.name}
             awayName={project.away.name}
-            edit={editCourt}
+            edit={editCourt && canEdit}
             describePath={(path) => {
               const rallyIndex = currentSet.rallies.findIndex((item) => item.id === path.rallyId) + 1
               return `Rally ${rallyIndex} · ${path.contact.time.toFixed(2)}s · ${path.contact.skill} · ${path.contact.outcome} · ${playerLabel(project, path.contact.team, path.contact.playerId)}`
@@ -1029,7 +1341,7 @@ export default function App() {
             ))}
           </div>
           <div className="row">
-            <button onClick={() => { setCalibrating(true); setCorners([]); setView('review') }}>Mark four floor corners on the video</button>
+            <button onClick={() => { setCalibrating(true); setCorners([]); setView('review') }} disabled={!canEdit}>Mark four floor corners on the video</button>
             <span className="hint">{calibrating ? `${corners.length} of 4 corners marked` : 'Calibration is optional.'}</span>
           </div>
         </section>
@@ -1161,9 +1473,61 @@ export default function App() {
             </label>
           </div>
           <div className="row">
-            <button onClick={() => commit(saveFilter(project, filterName.trim() || 'Untitled filter', { ...criteria, setId: currentSet.id }))}>Save filter</button>
-            <button className="primary" onClick={() => void renderReel()}>Download player reel</button>
+            <button onClick={() => commit(saveFilter(project, filterName.trim() || 'Untitled filter', { ...criteria, setId: currentSet.id }))} disabled={!canEdit}>Save filter</button>
+            <button className="primary" onClick={() => void renderReel()} disabled={!exportAllowed}>Download player reel</button>
+            <button
+              disabled={!exportAllowed}
+              onClick={() => {
+                void downloadApiFile(
+                  exportCsvUrl({
+                    setId: reportScope === 'set' ? currentSet.id : undefined,
+                    rotationTeam,
+                    rotation: rotationFilter === '' ? undefined : rotationFilter,
+                  }),
+                  'export.csv',
+                ).catch(() => setError('CSV export needs the local server and export rights.'))
+              }}
+            >
+              Download CSV report
+            </button>
+            <button
+              disabled={!canSavePlaylist(session) || !currentSet.videoId}
+              onClick={() => {
+                void (async () => {
+                  const intervals = uniqueRallyIntervals(matches)
+                  if (!currentSet.videoId || intervals.length === 0) {
+                    setError('No matching confirmed rallies on this set.')
+                    return
+                  }
+                  try {
+                    await postPlaylist({
+                      name: filterName.trim() || 'Playlist',
+                      videoId: currentSet.videoId,
+                      intervals: intervals.map(({ id, start, end }) => ({ id, start, end })),
+                      before: 2,
+                      after: 1,
+                    })
+                    await refreshClubLists()
+                    setStatus('Private playlist saved.')
+                  } catch {
+                    setError('Playlists need a signed in club session.')
+                  }
+                })()
+              }}
+            >
+              Save private playlist
+            </button>
           </div>
+          {playlists.length > 0 ? (
+            <div className="event-list">
+              {playlists.map((playlist) => (
+                <div key={playlist.id} className="row">
+                  <span>{playlist.name} · {playlist.intervals.length} rallies</span>
+                  <button onClick={() => void deletePlaylist(playlist.id).then(() => refreshClubLists())}>Delete playlist</button>
+                </div>
+              ))}
+            </div>
+          ) : null}
           <p className="hint">{uniqueRallyIntervals(matches).length} confirmed rallies match. Two contacts in one rally still make one clip.</p>
           <div className="event-list">
             {project.filters.map((filter) => (
@@ -1195,6 +1559,7 @@ export default function App() {
           </div>
           <button
             className="primary"
+            disabled={!canEdit}
             onClick={() => {
               const check = scoreCheck(currentSet, Number(expectedHome), Number(expectedAway))
               if (!canComplete(currentSet)) {
@@ -1221,6 +1586,56 @@ export default function App() {
 
       {view === 'team' ? (
         <section className="team-panel">
+          {session.mode === 'local' && source === 'api' ? (
+            <ClubSetupPanel
+              onSetup={(input) => {
+                void (async () => {
+                  try {
+                    const next = await setupClub(input)
+                    await openClubProject(next)
+                    await refreshClubLists()
+                  } catch {
+                    setError('Club setup needs the local server and a password of at least 8 characters.')
+                  }
+                })()
+              }}
+            />
+          ) : null}
+          {session.mode === 'club' && adminAllowed ? (
+            <ClubAdminPanel
+              session={session}
+              members={members}
+              onAddMember={(input) => {
+                void createMember(input).then(() => refreshClubLists()).catch(() => setError('Could not add that member.'))
+              }}
+              onPatchMember={(id, patch) => {
+                void patchMember(id, patch).then(() => refreshClubLists()).catch(() => setError('Could not update that member.'))
+              }}
+              onTransfer={(memberId) => {
+                void transferClub(memberId)
+                  .then(() => getSession())
+                  .then((next) => {
+                    setSession(next)
+                    return refreshClubLists()
+                  })
+                  .catch(() => setError('Could not transfer ownership.'))
+              }}
+              onCreateClub={(input) => {
+                void createClub(input)
+                  .then((club) => setStatus(`Created isolated club ${club.name}. This session stayed on ${session.club?.name ?? 'the current club'}.`))
+                  .catch(() => setError('Could not create that club.'))
+              }}
+              onPolicy={(patch: Partial<Policy>) => {
+                void patchPolicy(patch)
+                  .then((policy) => {
+                    setSession((current) => ({ ...current, policy }))
+                    setStatus('Analysis settings saved.')
+                  })
+                  .catch(() => setError('Could not save analysis settings.'))
+              }}
+            />
+          ) : null}
+          <fieldset disabled={!canEdit} style={{ border: 0, margin: 0, padding: 0 }}>
           <label className="field">Match name
             <input value={project.name} onChange={(event) => commit({ ...project, name: event.target.value })} />
           </label>
@@ -1309,23 +1724,77 @@ export default function App() {
               </label>
             )
           })}
+          </fieldset>
         </section>
       ) : null}
 
       {view === 'backup' ? (
         <section className="backup-panel stack">
           <p>Export the whole project, including scores, timestamps, grades and court locations. Restore replaces the open project.</p>
-          <button className="primary" onClick={() => downloadText(`${project.name.replace(/\s+/g, '-').toLowerCase()}.json`, exportProjectJson(project))}>Export project JSON</button>
+          <button className="primary" disabled={!exportAllowed} onClick={() => downloadText(`${project.name.replace(/\s+/g, '-').toLowerCase()}.json`, exportProjectJson(project))}>Export project JSON</button>
           <label className="field">Restore project JSON
-            <input type="file" accept="application/json,.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void restoreFile(file) }} />
+            <input type="file" accept="application/json,.json" disabled={!canEdit} onChange={(event) => { const file = event.target.files?.[0]; if (file) void restoreFile(file) }} />
           </label>
-          <button onClick={() => { commit(cloneSample()); setSetId('set-1'); setStatus('Sample reloaded') }}>Reload local sample</button>
+          {canBackup(session) ? (
+            <div className="stack">
+              <h2>Club backup</h2>
+              <p className="hint">The ZIP keeps events, history and optional film. Accounts and policy stay out of the archive.</p>
+              <label className="field">
+                <input type="checkbox" checked={includeMedia} onChange={(event) => setIncludeMedia(event.target.checked)} />
+                Include media in the ZIP
+              </label>
+              <button
+                onClick={() => {
+                  void downloadApiFile(backupUrl(includeMedia), 'behind6-backup.zip').catch(() => setError('Backup needs an admin session and the local server.'))
+                }}
+              >
+                Download backup ZIP
+              </button>
+              <label className="field">
+                <input type="checkbox" checked={restoreReady} onChange={(event) => setRestoreReady(event.target.checked)} />
+                I understand restore replaces this club project, history and film
+              </label>
+              <label className="field">Restore backup ZIP
+                <input
+                  type="file"
+                  accept=".zip,application/zip"
+                  disabled={!restoreReady}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    if (!file) return
+                    void (async () => {
+                      try {
+                        const restored = await postRestore(file, revisionRef.current)
+                        revisionRef.current = restored.revision
+                        setProject(restored)
+                        setSetId(restored.sets[0]?.id ?? '')
+                        setRallyId(null)
+                        setDirty(false)
+                        setRestoreReady(false)
+                        setStatus('Backup restored. Relink film if a set has no playable copy.')
+                      } catch (caught) {
+                        if (caught instanceof ApiError && caught.status === 409) {
+                          setError('The project changed before restore. Reload and try again.')
+                          return
+                        }
+                        setError('That backup could not be restored. The current project was left unchanged.')
+                      }
+                    })()
+                  }}
+                />
+              </label>
+            </div>
+          ) : (
+            <p className="hint">Full backup and restore stay with an admin.</p>
+          )}
+          <button disabled={!canEdit} onClick={() => { commit(cloneSample()); setSetId('set-1'); setStatus('Sample reloaded') }}>Reload local sample</button>
           <button onClick={() => void refreshHistory()}>Load edit history</button>
           {inspecting ? <p className="hint">Inspecting revision {inspecting}. Restore writes a new revision and keeps the old ones.</p> : null}
           <HistoryPanel
             revisions={historyRows}
             available={historyAvailable}
             inspecting={inspecting}
+            canRestore={canEdit}
             onInspect={(revision) => void inspectRevision(revision)}
             onRestore={(revision) => void restoreRevision(revision)}
           />

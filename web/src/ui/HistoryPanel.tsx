@@ -4,11 +4,12 @@ type Props = {
   revisions: HistoryRevision[]
   available: boolean
   inspecting: number | null
+  canRestore?: boolean
   onInspect: (revision: number) => void
   onRestore: (revision: number) => void
 }
 
-export function HistoryPanel({ revisions, available, inspecting, onInspect, onRestore }: Props) {
+export function HistoryPanel({ revisions, available, inspecting, canRestore = true, onInspect, onRestore }: Props) {
   if (!available) {
     return <p className="hint">Edit history needs the local server. JSON export still keeps the current project.</p>
   }
@@ -25,7 +26,7 @@ export function HistoryPanel({ revisions, available, inspecting, onInspect, onRe
             <button aria-current={inspecting === item.revision} onClick={() => onInspect(item.revision)}>
               Revision {item.revision} · {item.summary} · {item.createdAt}
             </button>
-            <button onClick={() => onRestore(item.revision)}>Restore</button>
+            <button onClick={() => onRestore(item.revision)} disabled={!canRestore}>Restore</button>
           </div>
         ))}
       </div>

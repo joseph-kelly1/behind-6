@@ -167,6 +167,88 @@ describe('Behind 6 app', () => {
     expect(screen.queryByRole('button', { name: /Rally 2 ·/ })).not.toBeInTheDocument()
   })
 
+  it('keeps the local sample free of a login form', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('offline'))))
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Behind 6' })
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Detection on' })).toBeInTheDocument()
+  })
+
+  it('asks a logged out club visitor to sign in and hides private film', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path: string) => {
+        if (path === '/api/session') {
+          return json({
+            mode: 'club',
+            user: null,
+            club: null,
+            owner: false,
+            policy: { ballDetection: false, rallySuggestions: false, playerUpload: false, playerExport: false },
+          })
+        }
+        if (path === '/api/clubs') {
+          return json({ clubs: [{ id: 'c1', name: 'Harbor Club' }] })
+        }
+        if (path === '/api/project') {
+          throw new Error('project should stay hidden')
+        }
+        return json({}, 404)
+      }),
+    )
+    render(<App />)
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Club')).toHaveValue('c1')
+    expect(screen.queryByText(/Harbor vs Ridge/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Rally 1/ })).not.toBeInTheDocument()
+  })
+
+  it('lets a player watch film and blocks keyboard winner edits', async () => {
+    const project = sampleWithVideo()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path: string, init?: RequestInit) => {
+        if (path === '/api/session') {
+          return json({
+            mode: 'club',
+            user: { id: 'p1', name: 'Riley', role: 'player' },
+            club: { id: 'c1', name: 'Harbor Club' },
+            owner: false,
+            policy: { ballDetection: true, rallySuggestions: true, playerUpload: false, playerExport: false },
+          })
+        }
+        if (path === '/api/project' && init?.method === 'PUT') {
+          throw new Error('player must not save the project')
+        }
+        if (path === '/api/project') return json(project)
+        if (path.endsWith('/timing')) return json({ times: [0], duration: 60, fps: 30 })
+        if (path.startsWith('/api/match-report')) {
+          return json({ sets: [], stats: null })
+        }
+        if (path.startsWith('/api/report')) {
+          return json({ rows: [], homeScore: 0, awayScore: 0, stats: [] })
+        }
+        if (path === '/api/playlists') return json({ playlists: [] })
+        if (path === '/api/corrections') return json({ corrections: [] })
+        if (path === '/api/members') return json({ members: [] })
+        return json({}, 404)
+      }),
+    )
+    const user = userEvent.setup()
+    render(<App />)
+    expect(await screen.findByText(/Loaded Harbor Club film/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Rally 1 ·/ }))
+    expect(screen.getByRole('button', { name: 'Harbor won' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Confirm point' })).toBeDisabled()
+    await user.keyboard('2')
+    expect(screen.getByRole('button', { name: /Rally 1 · 2.0s · home · confirmed/ })).toBeInTheDocument()
+    await user.click(within(screen.getByRole('navigation', { name: 'Main views' })).getByRole('button', { name: 'Report' }))
+    expect(screen.getByRole('button', { name: 'Download CSV report' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Download player reel' })).toBeDisabled()
+  })
+
   it('scopes report matches to the current set', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('offline'))))
     const user = userEvent.setup()

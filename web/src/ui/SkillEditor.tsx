@@ -18,19 +18,21 @@ type Props = {
   contact: Contact
   onCourtIds: string[]
   onChange: (next: MatchSet) => void
+  disabled?: boolean
 }
 
-export function SkillEditor({ project, set, rally, contact, onCourtIds, onChange }: Props) {
+export function SkillEditor({ project, set, rally, contact, onCourtIds, onChange, disabled = false }: Props) {
   const roster = teamOf(project, contact.team).players
   const onCourt = roster.filter((player) => onCourtIds.includes(player.id))
   const bench = roster.filter((player) => !onCourtIds.includes(player.id))
 
   function patch(next: Partial<Contact>) {
+    if (disabled) return
     onChange(updateContact(set, rally.id, contact.id, next))
   }
 
   return (
-    <div className="stack">
+    <fieldset className="stack" disabled={disabled} style={{ border: 0, margin: 0, padding: 0 }}>
       <label className="field">Team
         <select value={contact.team} onChange={(event) => patch({ team: event.target.value as Side, playerId: null })}>
           <option value="home">{project.home.name}</option>
@@ -147,6 +149,6 @@ export function SkillEditor({ project, set, rally, contact, onCourtIds, onChange
           ))}
         </select>
       </label>
-    </div>
+    </fieldset>
   )
 }
