@@ -5,12 +5,15 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 
-from server.transfer_archive import write_backup_zip
+from server.store import CHUNK, ConflictError
+from server.transfer_archive import ArchiveError, write_backup_zip
 from server.transfer_csv import build_export_csv
+from server.transfer_restore import restore_backup
 
 SIDES = {"home", "away"}
 
@@ -73,3 +76,40 @@ def register_transfer_routes(app: FastAPI, resolve_store, require_access) -> Non
             headers={"Content-Disposition": 'attachment; filename="behind6-backup.zip"'},
             background=BackgroundTask(lambda: zip_path.unlink(missing_ok=True)),
         )
+
+    @app.post("/api/restore")
+    async def restore(
+        request: Request,
+        file: UploadFile = File(...),
+        revision: int = Form(...),
+    ):
+        require_access(request, "admin")
+        store = resolve_store(request)
+        handle = tempfile.NamedTemporaryFile(prefix="behind6-restore-", suffix=".zip", delete=False)
+        zip_path = Path(handle.name)
+        try:
+            wrote = 0
+            while True:
+                chunk = await file.read(CHUNK)
+                if not chunk:
+                    break
+                handle.write(chunk)
+                wrote += len(chunk)
+            handle.close()
+            if wrote == 0:
+                raise HTTPException(status_code=400, detail="Backup file is empty")
+            try:
+                return await run_in_threadpool(restore_backup, store, zip_path, revision)
+            except ConflictError as exc:
+                return JSONResponse(
+                    status_code=409,
+                    content={"detail": "stale revision", "revision": exc.revision},
+                )
+            except ArchiveError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        finally:
+            try:
+                handle.close()
+            except Exception:
+                pass
+            zip_path.unlink(missing_ok=True)
