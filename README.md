@@ -33,12 +33,26 @@ During UI work, the Vite dev server can proxy `/api` to port 8000:
 
 Match data lives in `data/` by default. To try the sample again, start the server with a new `BEHIND6_DATA` folder. Keep the original folder and backups private. See the [installation and upgrade guide](docs/INSTALL.md) for an isolated trial, offline startup and rollback.
 
+## Review a season
+
+Open Season and enter a tournament name. Try the two fictional match files in [fixtures/season](fixtures/season). Importing matches leaves the open project and its film alone. Export the season file separately from each match backup. See the [season guide](docs/SEASON.md) for player identity and restore rules.
+
+## Test analysis tools
+
+In Tracking, enable player tracking, jersey reading and skill suggestions. Load the fictional example and choose "Evaluate observations". Review the suggested player and skill against the labels. The experiment leaves the scorebook unchanged.
+
+* [Tracking](docs/TRACKING.md) explains the switches, evidence and evaluation.
+* [Video observations](docs/OBSERVATIONS.md) describes how to extract motion boxes from a short fixed camera clip and attach supplied jersey readings.
+* [Rally benchmark](docs/BENCHMARK.md) compares proposed intervals with reviewed rallies. The [sample film check](docs/SAMPLE-CHECK.md) shows where the detector clipped a serve or ending.
+
+In club mode, an admin can configure [Providers](docs/PROVIDERS.md) and grant a coach permission to run a simulated check. The simulator starts off with zero spending limits. It uses no key and sends no film to a service.
+
 ## Checks
 
 Scoring rules and the local API:
 
 ```sh
-uv run --python 3.13 python -m pytest -q scoring server
+uv run --python 3.13 python -m pytest -q scoring server fixtures
 ```
 
 Vision media helpers:
@@ -58,6 +72,8 @@ Web unit tests:
 ```sh
 (cd web && npm ci && npm test)
 ```
+
+The [browser checks](e2e/README.md) and [club handoff checks](e2e/club-README.md) run against temporary data folders. Run each suite separately.
 
 ## Try the video starter
 
