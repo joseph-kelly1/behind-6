@@ -1,0 +1,967 @@
+{
+  "version": 1,
+  "revision": 1,
+  "name": "North Shore Invitational match two",
+  "home": {
+    "name": "North Shore",
+    "players": [
+      {
+        "id": "b-same-id",
+        "name": "Maya Chen",
+        "number": "1"
+      },
+      {
+        "id": "h2",
+        "name": "Riley Okonkwo",
+        "number": "4"
+      },
+      {
+        "id": "h3",
+        "name": "Samir Patel",
+        "number": "7"
+      },
+      {
+        "id": "h4",
+        "name": "Jordan Hale",
+        "number": "9"
+      },
+      {
+        "id": "h5",
+        "name": "Avery Brooks",
+        "number": "11"
+      },
+      {
+        "id": "h6",
+        "name": "Quinn Adler",
+        "number": "12"
+      },
+      {
+        "id": "h7",
+        "name": "Casey Nguyen",
+        "number": "15"
+      }
+    ]
+  },
+  "away": {
+    "name": "Pine Ridge",
+    "players": [
+      {
+        "id": "b-same-id",
+        "name": "Elena Voss",
+        "number": "2"
+      },
+      {
+        "id": "a2",
+        "name": "Priya Shah",
+        "number": "3"
+      },
+      {
+        "id": "a3",
+        "name": "Noah Berg",
+        "number": "5"
+      },
+      {
+        "id": "a4",
+        "name": "Luis Romero",
+        "number": "6"
+      },
+      {
+        "id": "a5",
+        "name": "Hannah Cole",
+        "number": "8"
+      },
+      {
+        "id": "a6",
+        "name": "Owen Blake",
+        "number": "10"
+      },
+      {
+        "id": "a7",
+        "name": "Mina Park",
+        "number": "14"
+      }
+    ]
+  },
+  "sets": [
+    {
+      "id": "set-1",
+      "name": "Set 1",
+      "videoId": null,
+      "duration": 60.0,
+      "fps": 30.0,
+      "near": "home",
+      "firstServer": "home",
+      "homeLineup": [
+        "b-same-id",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6"
+      ],
+      "awayLineup": [
+        "b-same-id",
+        "a2",
+        "a3",
+        "a4",
+        "a5",
+        "a6"
+      ],
+      "homeRotation": 1,
+      "awayRotation": 1,
+      "complete": true,
+      "rallies": [
+        {
+          "id": "r1",
+          "start": 2.0,
+          "end": 5.4,
+          "winner": "home",
+          "confirmed": true,
+          "contacts": [
+            {
+              "id": "c1",
+              "time": 2.2,
+              "team": "home",
+              "playerId": "h1",
+              "skill": "serve",
+              "outcome": "play",
+              "grade": "",
+              "phase": "serve",
+              "origin": {
+                "x": 4.5,
+                "y": 0.4
+              },
+              "end": {
+                "x": 4.2,
+                "y": 14.8
+              },
+              "nextId": null
+            },
+            {
+              "id": "c2",
+              "time": 3.1,
+              "team": "away",
+              "playerId": "a2",
+              "skill": "reception",
+              "outcome": "play",
+              "grade": "2",
+              "phase": "reception",
+              "origin": {
+                "x": 4.2,
+                "y": 14.8
+              },
+              "end": {
+                "x": 6.0,
+                "y": 12.5
+              },
+              "nextId": null
+            },
+            {
+              "id": "c3",
+              "time": 3.8,
+              "team": "away",
+              "playerId": "a5",
+              "skill": "set",
+              "outcome": "play",
+              "grade": "",
+              "phase": "reception",
+              "origin": {
+                "x": 6.0,
+                "y": 12.5
+              },
+              "end": {
+                "x": 7.4,
+                "y": 11.2
+              },
+              "nextId": null
+            },
+            {
+              "id": "c4",
+              "time": 4.8,
+              "team": "away",
+              "playerId": "a3",
+              "skill": "attack",
+              "outcome": "error",
+              "grade": "",
+              "phase": "reception",
+              "origin": {
+                "x": 7.4,
+                "y": 11.2
+              },
+              "end": {
+                "x": 8.8,
+                "y": -0.6
+              },
+              "nextId": null
+            }
+          ]
+        },
+        {
+          "id": "r2",
+          "start": 8.0,
+          "end": 11.4,
+          "winner": "home",
+          "confirmed": true,
+          "contacts": [
+            {
+              "id": "c5",
+              "time": 8.2,
+              "team": "home",
+              "playerId": "h1",
+              "skill": "serve",
+              "outcome": "play",
+              "grade": "",
+              "phase": "serve",
+              "origin": {
+                "x": 4.4,
+                "y": 0.3
+              },
+              "end": {
+                "x": 3.8,
+                "y": 15.1
+              },
+              "nextId": null
+            },
+            {
+              "id": "c6",
+              "time": 9.0,
+              "team": "away",
+              "playerId": "a6",
+              "skill": "reception",
+              "outcome": "play",
+              "grade": "3",
+              "phase": "reception",
+              "origin": {
+                "x": 3.8,
+                "y": 15.1
+              },
+              "end": {
+                "x": 5.1,
+                "y": 12.0
+              },
+              "nextId": null
+            },
+            {
+              "id": "c7",
+              "time": 9.7,
+              "team": "away",
+              "playerId": "a5",
+              "skill": "set",
+              "outcome": "play",
+              "grade": "",
+              "phase": "reception",
+              "origin": {
+                "x": 5.1,
+                "y": 12.0
+              },
+              "end": {
+                "x": 2.2,
+                "y": 10.4
+              },
+              "nextId": null
+            },
+            {
+              "id": "c8",
+              "time": 10.4,
+              "team": "away",
+              "playerId": "a1",
+              "skill": "attack",
+              "outcome": "play",
+              "grade": "",
+              "phase": "reception",
+              "origin": {
+                "x": 2.2,
+                "y": 10.4
+              },
+              "end": {
+                "x": 2.0,
+                "y": 8.6
+              },
+              "nextId": "c9"
+            },
+            {
+              "id": "c9",
+              "time": 10.8,
+              "team": "home",
+              "playerId": "h4",
+              "skill": "block",
+              "outcome": "kill",
+              "grade": "",
+              "phase": "reception",
+              "origin": {
+                "x": 2.0,
+                "y": 8.6
+              },
+              "end": {
+                "x": 2.4,
+                "y": 10.8
+              },
+              "nextId": null
+            }
+          ]
+        },
+        {
+          "id": "r3",
+          "start": 14.0,
+          "end": 17.4,
+          "winner": "home",
+          "confirmed": true,
+          "contacts": [
+            {
+              "id": "c10",
+              "time": 14.15,
+              "team": "home",
+              "playerId": "h1",
+              "skill": "serve",
+              "outcome": "play",
+              "grade": "",
+              "phase": "serve",
+              "origin": {
+                "x": 4.6,
+                "y": 0.4
+              },
+              "end": {
+                "x": 5.5,
+                "y": 14.4
+              },
+              "nextId": null
+            },
+            {
+              "id": "c11",
+              "time": 14.7,
+              "team": "away",
+              "playerId": "a2",
+              "skill": "reception",
+              "outcome": "play",
+              "grade": "2",
+              "phase": "reception",
+              "origin": {
+                "x": 5.5,
+                "y": 14.4
+              },
+              "end": {
+                "x": 4.8,
+                "y": 12.2
+              },
+              "nextId": null
+            },
+            {
+              "id": "c12",
+              "time": 15.15,
+              "team": "away",
+              "playerId": "a5",
+              "skill": "set",
+              "outcome": "play",
+              "grade": "",
+              "phase": "reception",
+              "origin": {
+                "x": 4.8,
+                "y": 12.2
+              },
+              "end": {
+                "x": 7.0,
+                "y": 10.8
+              },
+              "nextId": null
+            },
+            {
+              "id": "c13",
+              "time": 15.6,
+              "team": "away",
+              "playerId": "a4",
+              "skill": "attack",
+              "outcome": "play",
+              "grade": "",
+              "phase": "reception",
+              "origin": {
+                "x": 7.0,
+                "y": 10.8
+              },
+              "end": {
+                "x": 6.4,
+                "y": 4.2
+              },
+              "nextId": "c14"
+            },
+            {
+              "id": "c14",
+              "time": 16.05,
+              "team": "home",
+              "playerId": "h6",
+              "skill": "dig",
+              "outcome": "dig",
+              "grade": "",
+              "phase": "transition",
+              "origin": {
+                "x": 6.4,
+                "y": 4.2
+              },
+              "end": {
+                "x": 4.9,
+                "y": 6.0
+              },
+              "nextId": "c15"
+            },
+            {
+              "id": "c15",
+              "time": 16.5,
+              "team": "home",
+              "playerId": "h3",
+              "skill": "set",
+              "outcome": "play",
+              "grade": "",
+              "phase": "transition",
+              "origin": {
+                "x": 4.9,
+                "y": 6.0
+              },
+              "end": {
+                "x": 2.4,
+                "y": 7.4
+              },
+              "nextId": null
+            },
+            {
+              "id": "c16",
+              "time": 17.05,
+              "team": "home",
+              "playerId": "h2",
+              "skill": "attack",
+              "outcome": "kill",
+              "grade": "",
+              "phase": "transition",
+              "origin": {
+                "x": 2.4,
+                "y": 7.4
+              },
+              "end": {
+                "x": 1.6,
+                "y": 16.2
+              },
+              "nextId": null
+            }
+          ]
+        },
+        {
+          "id": "r4",
+          "start": 20.0,
+          "end": 23.4,
+          "winner": "home",
+          "confirmed": true,
+          "contacts": [
+            {
+              "id": "c17",
+              "time": 20.2,
+              "team": "home",
+              "playerId": "h1",
+              "skill": "serve",
+              "outcome": "play",
+              "grade": "",
+              "phase": "serve",
+              "origin": {
+                "x": 4.5,
+                "y": 0.5
+              },
+              "end": {
+                "x": 6.2,
+                "y": 15.0
+              },
+              "nextId": null
+            },
+            {
+              "id": "c18",
+              "time": 20.8,
+              "team": "away",
+              "playerId": "a6",
+              "skill": "reception",
+              "outcome": "play",
+              "grade": "1",
+              "phase": "reception",
+              "origin": {
+                "x": 6.2,
+                "y": 15.0
+              },
+              "end": {
+                "x": 5.0,
+                "y": 13.4
+              },
+              "nextId": null
+            },
+            {
+              "id": "c19",
+              "time": 21.5,
+              "team": "away",
+              "playerId": "a5",
+              "skill": "set",
+              "outcome": "play",
+              "grade": "",
+              "phase": "reception",
+              "origin": {
+                "x": 5.0,
+                "y": 13.4
+              },
+              "end": {
+                "x": 3.1,
+                "y": 11.0
+              },
+              "nextId": null
+            },
+            {
+              "id": "c20",
+              "time": 22.4,
+              "team": "home",
+              "playerId": null,
+              "skill": "block",
+              "outcome": "kill",
+              "grade": "",
+              "phase": "reception",
+              "origin": {
+                "x": 3.2,
+                "y": 9.2
+              },
+              "end": {
+                "x": 3.4,
+                "y": 11.6
+              },
+              "nextId": null
+            }
+          ]
+        },
+        {
+          "id": "r5",
+          "start": 26.0,
+          "end": 29.4,
+          "winner": "home",
+          "confirmed": true,
+          "contacts": [
+            {
+              "id": "c21",
+              "time": 26.2,
+              "team": "home",
+              "playerId": "h1",
+              "skill": "serve",
+              "outcome": "ace",
+              "grade": "",
+              "phase": "serve",
+              "origin": {
+                "x": 4.5,
+                "y": 0.4
+              },
+              "end": {
+                "x": 1.2,
+                "y": 16.8
+              },
+              "nextId": null
+            }
+          ]
+        },
+        {
+          "id": "r6",
+          "start": 32.0,
+          "end": 35.4,
+          "winner": "away",
+          "confirmed": true,
+          "contacts": [
+            {
+              "id": "c22",
+              "time": 32.2,
+              "team": "home",
+              "playerId": "h1",
+              "skill": "serve",
+              "outcome": "error",
+              "grade": "",
+              "phase": "serve",
+              "origin": {
+                "x": 4.4,
+                "y": 0.4
+              },
+              "end": {
+                "x": 4.8,
+                "y": 8.2
+              },
+              "nextId": null
+            }
+          ]
+        },
+        {
+          "id": "r7",
+          "start": 38.0,
+          "end": 41.4,
+          "winner": "home",
+          "confirmed": true,
+          "contacts": [
+            {
+              "id": "c23",
+              "time": 38.15,
+              "team": "away",
+              "playerId": "a4",
+              "skill": "serve",
+              "outcome": "play",
+              "grade": "",
+              "phase": "serve",
+              "origin": {
+                "x": 4.6,
+                "y": 17.6
+              },
+              "end": {
+                "x": 5.0,
+                "y": 3.2
+              },
+              "nextId": null
+            },
+            {
+              "id": "c24",
+              "time": 38.7,
+              "team": "home",
+              "playerId": "h6",
+              "skill": "reception",
+              "outcome": "play",
+              "grade": "3",
+              "phase": "reception",
+              "origin": {
+                "x": 5.0,
+                "y": 3.2
+              },
+              "end": {
+                "x": 4.4,
+                "y": 6.1
+              },
+              "nextId": null
+            },
+            {
+              "id": "c25",
+              "time": 39.3,
+              "team": "home",
+              "playerId": "h3",
+              "skill": "set",
+              "outcome": "play",
+              "grade": "",
+              "phase": "reception",
+              "origin": {
+                "x": 4.4,
+                "y": 6.1
+              },
+              "end": {
+                "x": 7.2,
+                "y": 7.6
+              },
+              "nextId": null
+            },
+            {
+              "id": "c26",
+              "time": 40.4,
+              "team": "home",
+              "playerId": "h5",
+              "skill": "attack",
+              "outcome": "kill",
+              "grade": "",
+              "phase": "reception",
+              "origin": {
+                "x": 7.2,
+                "y": 7.6
+              },
+              "end": {
+                "x": 8.1,
+                "y": 15.4
+              },
+              "nextId": null
+            }
+          ]
+        },
+        {
+          "id": "r8",
+          "start": 44.0,
+          "end": 47.4,
+          "winner": "replay",
+          "confirmed": true,
+          "contacts": [
+            {
+              "id": "c27",
+              "time": 44.2,
+              "team": "home",
+              "playerId": "h2",
+              "skill": "serve",
+              "outcome": "play",
+              "grade": "",
+              "phase": "serve",
+              "origin": {
+                "x": 4.5,
+                "y": 0.4
+              },
+              "end": {
+                "x": 4.0,
+                "y": 14.0
+              },
+              "nextId": null
+            }
+          ]
+        },
+        {
+          "id": "r9",
+          "start": 50.0,
+          "end": 53.4,
+          "winner": "home",
+          "confirmed": true,
+          "contacts": [
+            {
+              "id": "c28",
+              "time": 50.15,
+              "team": "home",
+              "playerId": "h2",
+              "skill": "serve",
+              "outcome": "play",
+              "grade": "",
+              "phase": "serve",
+              "origin": {
+                "x": 4.5,
+                "y": 0.4
+              },
+              "end": {
+                "x": 3.3,
+                "y": 15.2
+              },
+              "nextId": null
+            },
+            {
+              "id": "c29",
+              "time": 50.6,
+              "team": "away",
+              "playerId": "a2",
+              "skill": "reception",
+              "outcome": "play",
+              "grade": "2",
+              "phase": "reception",
+              "origin": {
+                "x": 3.3,
+                "y": 15.2
+              },
+              "end": {
+                "x": 5.4,
+                "y": 12.8
+              },
+              "nextId": null
+            },
+            {
+              "id": "c30",
+              "time": 51.05,
+              "team": "away",
+              "playerId": "a5",
+              "skill": "set",
+              "outcome": "play",
+              "grade": "",
+              "phase": "reception",
+              "origin": {
+                "x": 5.4,
+                "y": 12.8
+              },
+              "end": {
+                "x": 1.8,
+                "y": 10.6
+              },
+              "nextId": null
+            },
+            {
+              "id": "c31",
+              "time": 51.5,
+              "team": "away",
+              "playerId": "a1",
+              "skill": "attack",
+              "outcome": "play",
+              "grade": "",
+              "phase": "reception",
+              "origin": {
+                "x": 1.8,
+                "y": 10.6
+              },
+              "end": {
+                "x": 2.5,
+                "y": 5.0
+              },
+              "nextId": "c32"
+            },
+            {
+              "id": "c32",
+              "time": 51.95,
+              "team": "home",
+              "playerId": "h7",
+              "skill": "dig",
+              "outcome": "dig",
+              "grade": "",
+              "phase": "transition",
+              "origin": {
+                "x": 2.5,
+                "y": 5.0
+              },
+              "end": {
+                "x": 4.6,
+                "y": 6.4
+              },
+              "nextId": "c33"
+            },
+            {
+              "id": "c33",
+              "time": 52.4,
+              "team": "home",
+              "playerId": "h3",
+              "skill": "set",
+              "outcome": "play",
+              "grade": "",
+              "phase": "transition",
+              "origin": {
+                "x": 4.6,
+                "y": 6.4
+              },
+              "end": {
+                "x": 6.8,
+                "y": 7.2
+              },
+              "nextId": null
+            },
+            {
+              "id": "c34",
+              "time": 52.95,
+              "team": "home",
+              "playerId": "h2",
+              "skill": "attack",
+              "outcome": "kill",
+              "grade": "",
+              "phase": "transition",
+              "origin": {
+                "x": 6.8,
+                "y": 7.2
+              },
+              "end": {
+                "x": 7.5,
+                "y": 16.6
+              },
+              "nextId": null
+            }
+          ]
+        },
+        {
+          "id": "r10",
+          "start": 56.0,
+          "end": 59.4,
+          "winner": "away",
+          "confirmed": true,
+          "contacts": [
+            {
+              "id": "c35",
+              "time": 56.15,
+              "team": "home",
+              "playerId": "h2",
+              "skill": "serve",
+              "outcome": "play",
+              "grade": "",
+              "phase": "serve",
+              "origin": {
+                "x": 4.4,
+                "y": 0.3
+              },
+              "end": {
+                "x": 6.6,
+                "y": 14.6
+              },
+              "nextId": null
+            },
+            {
+              "id": "c36",
+              "time": 56.7,
+              "team": "away",
+              "playerId": "a6",
+              "skill": "reception",
+              "outcome": "play",
+              "grade": "3",
+              "phase": "reception",
+              "origin": {
+                "x": 6.6,
+                "y": 14.6
+              },
+              "end": {
+                "x": 4.9,
+                "y": 12.1
+              },
+              "nextId": null
+            },
+            {
+              "id": "c37",
+              "time": 57.3,
+              "team": "away",
+              "playerId": "a5",
+              "skill": "set",
+              "outcome": "play",
+              "grade": "",
+              "phase": "reception",
+              "origin": {
+                "x": 4.9,
+                "y": 12.1
+              },
+              "end": {
+                "x": 7.3,
+                "y": 10.5
+              },
+              "nextId": null
+            },
+            {
+              "id": "c38",
+              "time": 58.4,
+              "team": "away",
+              "playerId": "a3",
+              "skill": "attack",
+              "outcome": "kill",
+              "grade": "",
+              "phase": "reception",
+              "origin": {
+                "x": 7.3,
+                "y": 10.5
+              },
+              "end": {
+                "x": 6.0,
+                "y": 2.1
+              },
+              "nextId": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "set-2",
+      "name": "Set 2",
+      "videoId": null,
+      "duration": 60.0,
+      "fps": 30.0,
+      "near": "away",
+      "firstServer": "away",
+      "homeLineup": [
+        "b-same-id",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6"
+      ],
+      "awayLineup": [
+        "b-same-id",
+        "a2",
+        "a3",
+        "a4",
+        "a5",
+        "a6"
+      ],
+      "homeRotation": 1,
+      "awayRotation": 1,
+      "complete": false,
+      "rallies": []
+    }
+  ],
+  "filters": [
+    {
+      "name": "Home attacks",
+      "criteria": {
+        "team": "home",
+        "skill": "attack"
+      }
+    }
+  ]
+}

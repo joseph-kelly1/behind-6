@@ -1,0 +1,186 @@
+"""Tournament match import and season report routes."""
+
+from __future__ import annotations
+
+import json
+from threading import RLock
+
+from fastapi import FastAPI, HTTPException, Request
+
+from scoring.season import project_digest, season_report
+from server.validate import validate_project
+
+_locks: dict[str, RLock] = {}
+
+
+def register_season_routes(app: FastAPI, resolve_store, require_access) -> None:
+    def lock_for(store) -> RLock:
+        key = str(store.db_path.resolve())
+        return _locks.setdefault(key, RLock())
+
+    def load(store) -> dict:
+        with store.connect() as conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS season_data (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT NOT NULL)")
+            row = conn.execute("SELECT body FROM season_data WHERE id = 1").fetchone()
+        if row is None:
+            return {"version": 1, "entries": [], "aliases": {}}
+        try:
+            data = json.loads(row["body"])
+            if data.get("version") != 1 or not isinstance(data.get("entries"), list):
+                raise ValueError
+            return data
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(status_code=500, detail="Season data is damaged") from exc
+
+    def save(store, data: dict) -> None:
+        body = json.dumps(data, ensure_ascii=False, sort_keys=True)
+        with store.connect() as conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS season_data (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT NOT NULL)")
+            conn.execute("INSERT INTO season_data (id, body) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body", (body,))
+
+    def response(data: dict) -> dict:
+        return {"tournaments": _tournaments(data["entries"], data.get("aliases", {})),
+                "report": season_report(data["entries"], data.get("aliases", {})),
+                "matchCount": len(data["entries"])}
+
+    @app.get("/api/season")
+    def get_season(request: Request):
+        require_access(request, "read")
+        store = resolve_store(request)
+        with lock_for(store):
+            return response(load(store))
+
+    @app.post("/api/season/import")
+    async def import_season(request: Request):
+        require_access(request, "edit")
+        store = resolve_store(request)
+        try:
+            body = await request.json()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Import body must be JSON") from exc
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="Import body must be an object")
+        incoming = body.get("imports", [])
+        if not isinstance(incoming, list) or len(incoming) > 100:
+            raise HTTPException(status_code=400, detail="imports must be a list of at most 100 projects")
+        aliases = body.get("playerAliases", {})
+        if not isinstance(aliases, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in aliases.items()):
+            raise HTTPException(status_code=400, detail="playerAliases must map strings to strings")
+        tournament = body.get("tournament", "Unassigned tournament")
+        if not isinstance(tournament, str) or not tournament.strip():
+            raise HTTPException(status_code=400, detail="tournament must be a nonempty string")
+        prepared = []
+        for item in incoming:
+            if not isinstance(item, dict):
+                raise HTTPException(status_code=400, detail="Each import needs a project object")
+            project = item.get("project")
+            try:
+                validate_project(project)
+            except (ValueError, TypeError) as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            key = item.get("matchKey") or project_digest(project)
+            source_name = item.get("sourceName")
+            if not isinstance(key, str) or not key.strip() or len(key) > 200:
+                raise HTTPException(status_code=400, detail="matchKey must be a nonempty string")
+            if source_name is not None and (not isinstance(source_name, str) or len(source_name) > 255):
+                raise HTTPException(status_code=400, detail="sourceName must be a short string")
+            clean = dict(project)
+            clean["sets"] = [{k: v for k, v in item_set.items() if k != "videoId"} | {"videoId": None} for item_set in project["sets"]]
+            prepared.append({"matchKey": key, "project": clean, "sourceName": source_name, "tournament": tournament.strip(),
+                             "digest": project_digest(clean)})
+        if body.get("updateCurrentProject") is True:
+            project = store.get_project()
+            clean = dict(project)
+            clean["sets"] = [{**set_obj, "videoId": None} for set_obj in project.get("sets", [])]
+            prepared.append({"matchKey": "current-project", "project": clean, "sourceName": project.get("name"),
+                             "tournament": tournament.strip(), "digest": project_digest(clean)})
+        current_digest = None
+        if prepared:
+            with store.connect() as conn:
+                current_row = conn.execute("SELECT body FROM project WHERE id = 1").fetchone()
+            if current_row is not None:
+                current_project = json.loads(current_row["body"])
+                current_digest = project_digest({**current_project, "sets": [{**item, "videoId": None} for item in current_project.get("sets", [])]})
+        if current_digest:
+            prepared = [({**entry, "matchKey": "current-project"} if entry["digest"] == current_digest else entry) for entry in prepared]
+        with lock_for(store):
+            data = load(store)
+            data["aliases"].update(aliases)
+            by_key = {entry["matchKey"]: entry for entry in data["entries"]}
+            imported, updated, skipped = [], [], []
+            for entry in prepared:
+                old = by_key.get(entry["matchKey"])
+                if old and old.get("digest") == entry["digest"] and old.get("tournament") == entry["tournament"]:
+                    skipped.append(entry["matchKey"])
+                    continue
+                new = {"id": old["id"] if old else f"match-{entry['digest'][:16]}", "matchKey": entry["matchKey"],
+                       "sourceName": entry["sourceName"], "tournament": entry["tournament"], "digest": entry["digest"],
+                       "playedAt": old.get("playedAt") if old else None, "project": entry["project"]}
+                by_key[entry["matchKey"]] = new
+                (updated if old else imported).append(entry["matchKey"])
+            data["entries"] = list(by_key.values())
+            if prepared:
+                try:
+                    response(data)
+                    json.dumps(data, ensure_ascii=False)
+                except (ValueError, TypeError, KeyError) as exc:
+                    raise HTTPException(status_code=400, detail="Season import cannot be summarized") from exc
+                save(store, data)
+            result = response(data)
+            return {"imported": imported, "updated": updated, "skipped": skipped, **result}
+
+    @app.post("/api/season/export")
+    def export_season(request: Request):
+        require_access(request, "export")
+        store = resolve_store(request)
+        with lock_for(store):
+            data = load(store)
+            return {"format": "behind6-season", **data}
+
+    @app.post("/api/season/restore")
+    async def restore_season(request: Request):
+        require_access(request, "admin")
+        store = resolve_store(request)
+        try:
+            body = await request.json()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Season bundle must be JSON") from exc
+        if not isinstance(body, dict) or body.get("format") != "behind6-season" or body.get("version") != 1:
+            raise HTTPException(status_code=400, detail="Unsupported season bundle")
+        entries = body.get("entries")
+        if not isinstance(entries, list) or len(entries) > 1000:
+            raise HTTPException(status_code=400, detail="Season bundle entries are invalid")
+        seen_keys = set()
+        for entry in entries:
+            if not isinstance(entry, dict) or not isinstance(entry.get("matchKey"), str) or not entry["matchKey"].strip():
+                raise HTTPException(status_code=400, detail="Season bundle match is invalid")
+            if entry["matchKey"] in seen_keys or not isinstance(entry.get("id"), str) or not entry["id"].strip():
+                raise HTTPException(status_code=400, detail="Season bundle contains duplicate or missing match identity")
+            seen_keys.add(entry["matchKey"])
+            if not isinstance(entry.get("tournament"), str) or not entry["tournament"].strip():
+                raise HTTPException(status_code=400, detail="Season bundle tournament is invalid")
+            if entry.get("playedAt") is not None and not isinstance(entry.get("playedAt"), str):
+                raise HTTPException(status_code=400, detail="Season bundle playedAt must be a string or null")
+            try:
+                validate_project(entry.get("project"))
+            except (ValueError, TypeError) as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            entry["digest"] = project_digest(entry["project"])
+        data = {"version": 1, "entries": entries, "aliases": body.get("aliases", {})}
+        if not isinstance(data["aliases"], dict) or any(not isinstance(key, str) or not isinstance(value, str) for key, value in data["aliases"].items()):
+            raise HTTPException(status_code=400, detail="Season bundle aliases are invalid")
+        with lock_for(store):
+            try:
+                response(data)
+                json.dumps(data, ensure_ascii=False)
+            except (ValueError, TypeError, KeyError) as exc:
+                raise HTTPException(status_code=400, detail="Season bundle cannot be summarized") from exc
+            save(store, data)
+            return response(data)
+
+
+def _tournaments(entries: list[dict], aliases: dict) -> list[dict]:
+    groups: dict[str, list[dict]] = {}
+    for entry in entries:
+        groups.setdefault(entry.get("tournament") or "Unassigned tournament", []).append(entry)
+    return [{"name": name, "report": season_report(rows, aliases)} for name, rows in sorted(groups.items(), key=lambda item: item[0].casefold())]
