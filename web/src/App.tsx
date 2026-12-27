@@ -1626,12 +1626,17 @@ export default function App() {
                   .catch(() => setError('Could not create that club.'))
               }}
               onPolicy={(patch: Partial<Policy>) => {
+                const previous = session.policy
+                setSession((current) => ({ ...current, policy: { ...current.policy, ...patch } }))
                 void patchPolicy(patch)
                   .then((policy) => {
                     setSession((current) => ({ ...current, policy }))
                     setStatus('Analysis settings saved.')
                   })
-                  .catch(() => setError('Could not save analysis settings.'))
+                  .catch(() => {
+                    setSession((current) => ({ ...current, policy: previous }))
+                    setError('Could not save analysis settings.')
+                  })
               }}
             />
           ) : null}
