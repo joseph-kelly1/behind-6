@@ -7,18 +7,23 @@ E2E="$ROOT/e2e"
 ISOLATE="${BEHIND6_E2E_ISOLATE:-0}"
 WORKDIR=""
 DATA=""
+CLIPDIR=""
 SERVER_PID=""
 APP_ROOT="$ROOT"
 
 cleanup() {
+  local incoming_status=$?
+  trap - EXIT
   if [[ -n "${SERVER_PID}" ]] && kill -0 "$SERVER_PID" 2>/dev/null; then
     kill "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
   fi
   if [[ "${BEHIND6_E2E_KEEP:-0}" != "1" ]]; then
-    [[ -n "$DATA" ]] && rm -rf "$DATA"
-    [[ -n "$WORKDIR" ]] && rm -rf "$WORKDIR"
+    if [[ -n "$DATA" ]]; then rm -rf "$DATA" || true; fi
+    if [[ -n "$WORKDIR" ]]; then rm -rf "$WORKDIR" || true; fi
+    if [[ -n "$CLIPDIR" ]]; then rm -rf "$CLIPDIR" || true; fi
   fi
+  exit "$incoming_status"
 }
 trap cleanup EXIT
 
