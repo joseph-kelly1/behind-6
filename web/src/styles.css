@@ -294,6 +294,33 @@ label.field {
   padding: 16px;
 }
 
+.tracking-panel {
+  padding: 16px;
+}
+
+.tracking-switches {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--border);
+  padding: 12px;
+}
+
+.tracking-switches label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tracking-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.tracking-panel textarea {
+  min-height: 220px;
+  font-family: ui-monospace, monospace;
+}
+
 .lineup-strip {
   display: grid;
   gap: 4px;
