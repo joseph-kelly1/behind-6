@@ -1,0 +1,1062 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ApiError,
+  getProject,
+  getReport,
+  getTiming,
+  postCalibrate,
+  postReel,
+  postSuggestions,
+  postVideo,
+  putProject,
+  videoUrl,
+} from './api.ts'
+import { calibratePoint, fromDisplayPoint, resolvedEnd, type CourtView } from './domain/court.ts'
+import { matchingRallies, saveFilter, uniqueRallyIntervals, type FilterCriteria } from './domain/filters.ts'
+import {
+  addContact,
+  blankSet,
+  canComplete,
+  findSet,
+  playerLabel,
+  relinkVideo,
+  replaceSet,
+  scoreCheck,
+  teamOf,
+  updateContact,
+  updateRally,
+} from './domain/project.ts'
+import { scoreSet, servingPlayerId } from './domain/score.ts'
+import { formatHitting, hittingPercentage, teamPointsConceded, verifiedStats } from './domain/stats.ts'
+import { applySuggestions, insertRally, mergeWithNext, rallyAtTime, splitRally, trimRally } from './domain/timeline.ts'
+import { clampTime, stepTime } from './domain/video.ts'
+import { downloadText, exportProjectJson, loadLocalProject, loadLocalTimes, restoreProjectJson, saveLocalProject, saveLocalTimes, stampRevision } from './persist.ts'
+import { cloneSample } from './sample.ts'
+import type { MatchSet, Project, Rally, Report, Side, Skill } from './schema.ts'
+import { CourtDiagram, pathsForSet } from './ui/CourtDiagram.tsx'
+
+type View = 'review' | 'court' | 'report' | 'team' | 'backup'
+type Source = 'api' | 'local'
+
+const SKILLS: Skill[] = ['serve', 'reception', 'set', 'attack', 'block', 'dig']
+const OUTCOMES = ['play', 'kill', 'error', 'ace', 'dig', 'block']
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false
+  }
+  return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable
+}
+
+export default function App() {
+  const [project, setProject] = useState<Project | null>(null)
+  const [source, setSource] = useState<Source>('local')
+  const [view, setView] = useState<View>('review')
+  const [setId, setSetId] = useState('')
+  const [rallyId, setRallyId] = useState<string | null>(null)
+  const [contactId, setContactId] = useState<string | null>(null)
+  const [playhead, setPlayhead] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [courtView, setCourtView] = useState<CourtView>('team')
+  const [pathSkill, setPathSkill] = useState<Skill | 'all'>('attack')
+  const [pathTeam, setPathTeam] = useState<Side | 'both'>('both')
+  const [editCourt, setEditCourt] = useState(false)
+  const [placeEnd, setPlaceEnd] = useState(false)
+  const [undo, setUndo] = useState<Project[]>([])
+  const [dirty, setDirty] = useState(false)
+  const [status, setStatus] = useState('Loading sample')
+  const [error, setError] = useState<string | null>(null)
+  const [conflict, setConflict] = useState<Project | null>(null)
+  const [timesByVideo, setTimesByVideo] = useState<Record<string, number[]>>({})
+  const [corners, setCorners] = useState<Array<[number, number]>>([])
+  const [calibrating, setCalibrating] = useState(false)
+  const [criteria, setCriteria] = useState<FilterCriteria>({ confirmedOnly: true, skill: 'attack' })
+  const [filterName, setFilterName] = useState('Harbor kills')
+  const [expectedHome, setExpectedHome] = useState('')
+  const [expectedAway, setExpectedAway] = useState('')
+  const [report, setReport] = useState<Report | null>(null)
+  const [reelLinks, setReelLinks] = useState<{ url: string; manifestUrl: string } | null>(null)
+  const [modelsOn, setModelsOn] = useState(true)
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const saveTimer = useRef<number | null>(null)
+  const projectRef = useRef<Project | null>(null)
+  const sourceRef = useRef<Source>('local')
+  const timesRef = useRef<Record<string, number[]>>({})
+  const revisionRef = useRef(1)
+  const saveGeneration = useRef(0)
+  const pendingSeek = useRef<number | null>(null)
+  projectRef.current = project
+  sourceRef.current = source
+  timesRef.current = timesByVideo
+
+  const currentSet = project ? findSet(project, setId) ?? project.sets[0] ?? null : null
+  const currentRally = currentSet?.rallies.find((rally) => rally.id === rallyId) ?? (currentSet ? rallyAtTime(currentSet, playhead) : null)
+  const currentContact = currentRally?.contacts.find((contact) => contact.id === contactId) ?? null
+  const scored = currentSet ? scoreSet(currentSet) : null
+  const times = currentSet?.videoId ? timesByVideo[currentSet.videoId] ?? [] : []
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      setTimesByVideo(loadLocalTimes())
+      try {
+        const remote = await getProject()
+        if (cancelled) return
+        setProject(remote)
+        revisionRef.current = remote.revision
+        setSource('api')
+        setSetId(remote.sets[0]?.id ?? '')
+        setStatus('Loaded from the local server')
+      } catch {
+        const local = loadLocalProject() ?? cloneSample()
+        if (cancelled) return
+        setProject(local)
+        revisionRef.current = local.revision
+        setSource('local')
+        setSetId(local.sets[0]?.id ?? '')
+        setStatus('Local sample ready. Start the server to import film and save on disk.')
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!project || !dirty || conflict) {
+      return
+    }
+    if (saveTimer.current) {
+      window.clearTimeout(saveTimer.current)
+    }
+    saveTimer.current = window.setTimeout(() => {
+      void persistLatest()
+    }, 350)
+    return () => {
+      if (saveTimer.current) {
+        window.clearTimeout(saveTimer.current)
+      }
+    }
+  }, [project, dirty, conflict])
+
+  useEffect(() => {
+    if (!currentSet || source !== 'api') {
+      setReport(null)
+      return
+    }
+    let cancelled = false
+    getReport(currentSet.id)
+      .then((next) => {
+        if (!cancelled) setReport(next)
+      })
+      .catch(() => {
+        if (!cancelled) setReport(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [currentSet, source, project?.revision])
+
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video) return
+    if (playing) {
+      void video.play()
+    } else {
+      video.pause()
+    }
+  }, [playing, currentSet?.videoId, view])
+
+  useEffect(() => {
+    if (view === 'review') {
+      applyVideoSeek()
+    }
+  }, [view, currentSet?.videoId])
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (!project || !currentSet || isTypingTarget(event.target)) {
+        return
+      }
+      if (event.key === ' ' || event.key === 'k') {
+        event.preventDefault()
+        togglePlay()
+      } else if (event.key === 'ArrowLeft' || event.key === ',') {
+        event.preventDefault()
+        step(-1)
+      } else if (event.key === 'ArrowRight' || event.key === '.') {
+        event.preventDefault()
+        step(1)
+      } else if (event.key === '1' || event.key === 'h') {
+        markWinner('home')
+      } else if (event.key === '2' || event.key === 'a') {
+        markWinner('away')
+      } else if (event.key === '3' || event.key === 'r') {
+        markWinner('replay')
+      } else if (event.key === 'Enter') {
+        confirmRally()
+      } else if ((event.key === 'z' || event.key === 'Z') && (event.metaKey || event.ctrlKey || !event.shiftKey)) {
+        event.preventDefault()
+        undoLast()
+      } else if (event.key === 'i') {
+        mutateSet(insertRally(currentSet, playhead))
+      } else if (event.key === 's' && currentRally) {
+        mutateSet(splitRally(currentSet, currentRally.id, playhead))
+      } else if (event.key === 'm' && currentRally) {
+        mutateSet(mergeWithNext(currentSet, currentRally.id))
+      } else if (event.key === '[' && currentRally) {
+        mutateSet(trimRally(currentSet, currentRally.id, playhead, currentRally.end))
+      } else if (event.key === ']' && currentRally) {
+        mutateSet(trimRally(currentSet, currentRally.id, currentRally.start, playhead))
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  const localStats = useMemo(() => (project && currentSet ? verifiedStats(project, currentSet.id) : []), [project, currentSet])
+  const stats = localStats
+  const conceded = currentSet ? teamPointsConceded(currentSet) : { home: 0, away: 0 }
+  const matches = useMemo(
+    () => (project && currentSet ? matchingRallies(project, { ...criteria, setId: currentSet.id }) : []),
+    [project, currentSet, criteria],
+  )
+
+  useEffect(() => {
+    setReelLinks(null)
+  }, [project, currentSet?.id, criteria])
+
+  useEffect(() => {
+    if (!project || source !== 'api') {
+      return
+    }
+    let cancelled = false
+    ;(async () => {
+      const nextTimes = { ...timesByVideo }
+      let changed = false
+      for (const set of project.sets) {
+        if (!set.videoId) continue
+        try {
+          const timing = await getTiming(set.videoId)
+          if (cancelled) return
+          nextTimes[set.videoId] = timing.times
+          changed = true
+        } catch {
+          // Timing is optional until the server exposes it. Frame step then uses fps.
+        }
+      }
+      if (!cancelled && changed) {
+        setTimesByVideo(nextTimes)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [project, source])
+
+  function applyVideoSeek() {
+    const video = videoRef.current
+    const time = pendingSeek.current
+    if (!video || time === null) {
+      return
+    }
+    const apply = () => {
+      video.currentTime = time
+      pendingSeek.current = null
+    }
+    if (video.readyState >= 1) {
+      apply()
+      return
+    }
+    video.addEventListener('loadedmetadata', apply, { once: true })
+  }
+
+  async function persistLatest() {
+    const next = projectRef.current
+    if (!next) {
+      return
+    }
+    const generation = saveGeneration.current
+    saveLocalProject(next)
+    saveLocalTimes(timesRef.current)
+    if (sourceRef.current !== 'api') {
+      setDirty(false)
+      setStatus('Saved in this browser')
+      return
+    }
+    try {
+      const saved = await putProject(stampRevision(next, revisionRef.current))
+      revisionRef.current = saved.revision
+      if (saveGeneration.current !== generation) {
+        setProject((current) => (current ? stampRevision(current, saved.revision) : current))
+        return
+      }
+      setProject(saved)
+      setDirty(false)
+      setStatus(`Saved revision ${saved.revision}`)
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 409) {
+        try {
+          const latest = await getProject()
+          revisionRef.current = latest.revision
+          setConflict(latest)
+        } catch {
+          setConflict(next)
+        }
+        setError('Another save reached the server first. Reload their copy or keep yours.')
+        return
+      }
+      setError('Could not save to the server. Edits stay in this browser until the next successful save.')
+      setStatus('Save failed')
+    }
+  }
+
+  function commit(next: Project) {
+    saveGeneration.current += 1
+    if (project) {
+      setUndo((stack) => [...stack.slice(-49), project])
+    }
+    setProject(next)
+    setDirty(true)
+    setError(null)
+  }
+
+  function mutateSet(next: MatchSet) {
+    if (!project) return
+    commit(replaceSet(project, next))
+  }
+
+  function undoLast() {
+    const previous = undo[undo.length - 1]
+    if (!previous) return
+    saveGeneration.current += 1
+    setUndo((stack) => stack.slice(0, -1))
+    setProject(stampRevision(previous, revisionRef.current))
+    setDirty(true)
+  }
+
+  function seek(time: number) {
+    if (!currentSet) return
+    const next = clampTime(time, currentSet.duration || time)
+    setPlayhead(next)
+    pendingSeek.current = next
+    applyVideoSeek()
+    const hit = rallyAtTime(currentSet, next)
+    if (hit) {
+      setRallyId(hit.id)
+    }
+  }
+
+  function step(delta: number) {
+    if (!currentSet) return
+    seek(stepTime(times, currentSet.fps, playhead, delta))
+  }
+
+  function togglePlay() {
+    setPlaying((value) => !value)
+  }
+
+  function selectRally(rally: Rally) {
+    setRallyId(rally.id)
+    setContactId(rally.contacts[0]?.id ?? null)
+    seek(rally.start)
+    setPlaying(false)
+  }
+
+  function markWinner(winner: Rally['winner']) {
+    if (!currentSet || !currentRally) return
+    mutateSet(updateRally(currentSet, currentRally.id, { winner, confirmed: false }))
+  }
+
+  function confirmRally() {
+    if (!currentSet || !currentRally || !currentRally.winner) return
+    mutateSet(updateRally(currentSet, currentRally.id, { confirmed: true }))
+  }
+
+  async function attachFilm(file: File, mode: 'fresh' | 'relink') {
+    if (!project || !currentSet) return
+    try {
+      const imported = await postVideo(file)
+      setTimesByVideo((current) => ({ ...current, [imported.videoId]: imported.times }))
+      setSource('api')
+      if (mode === 'relink') {
+        mutateSet(relinkVideo(currentSet, imported.videoId, imported.duration, imported.fps))
+        setStatus('Film relinked. Existing cuts and tags were kept.')
+        return
+      }
+      const near: Side = project.sets.at(-1)?.near === 'home' ? 'away' : 'home'
+      const nextSet = {
+        ...blankSet(project, `Set ${project.sets.length + 1}`, near),
+        videoId: imported.videoId,
+        duration: imported.duration,
+        fps: imported.fps,
+      }
+      commit({ ...project, sets: [...project.sets, nextSet] })
+      setSetId(nextSet.id)
+      setRallyId(null)
+      setStatus('Video imported into a fresh set. Add cuts by hand or load suggestions.')
+    } catch {
+      setError(mode === 'relink' ? 'Relink needs the local server and a readable video file.' : 'Video import needs the local server. Start it, then choose the file again.')
+    }
+  }
+
+  async function importVideo(file: File) {
+    await attachFilm(file, 'fresh')
+  }
+
+  async function loadSuggestions(file?: File) {
+    if (!modelsOn) {
+      setError('Detection is off. Insert, split and trim rallies by hand.')
+      return
+    }
+    if (!currentSet?.videoId) {
+      setError('Import a video into this set before asking for rally suggestions.')
+      return
+    }
+    try {
+      const result = await postSuggestions(currentSet.videoId, file)
+      mutateSet(applySuggestions(currentSet, result.intervals))
+      setStatus(file ? 'Starter proposals added. Edited rallies were kept.' : 'Local detector proposals added. Edited rallies were kept.')
+    } catch {
+      setError('Suggestions need the local server. You can still cut rallies by hand.')
+    }
+  }
+
+  async function renderReel() {
+    const intervals = uniqueRallyIntervals(matches).filter((item) => item.videoId === currentSet?.videoId)
+    const videoId = currentSet?.videoId
+    if (!videoId) {
+      setError('This set has no video to export. Import or relink film first.')
+      return
+    }
+    if (intervals.length === 0) {
+      setError('No matching confirmed rallies on this set.')
+      return
+    }
+    try {
+      const reel = await postReel({
+        videoId,
+        intervals: intervals.map(({ id, start, end }) => ({ id, start, end })),
+        before: 2,
+        after: 1,
+      })
+      setReelLinks(reel)
+      setStatus(`Reel ready with ${intervals.length} rallies`)
+    } catch {
+      setError('Reel export needs the local server.')
+    }
+  }
+
+  function placeCourtPoint(display: { x: number; y: number }) {
+    if (!project || !currentSet || !currentRally || !currentContact) return
+    const point = fromDisplayPoint(display, currentSet.near, courtView)
+    const patch = placeEnd ? { end: point } : { origin: point }
+    mutateSet(updateContact(currentSet, currentRally.id, currentContact.id, patch))
+  }
+
+  async function onVideoClick(event: React.MouseEvent<HTMLDivElement>) {
+    if (!calibrating || !videoRef.current) return
+    const rect = videoRef.current.getBoundingClientRect()
+    const point: [number, number] = [event.clientX - rect.left, event.clientY - rect.top]
+    if (corners.length < 4) {
+      setCorners((current) => [...current, point])
+      return
+    }
+    try {
+      const mapped = source === 'api' ? await postCalibrate(corners, point) : calibratePoint(corners, point)
+      placeCourtPoint(mapped)
+      setStatus(`Mapped click to ${mapped.x.toFixed(2)}, ${mapped.y.toFixed(2)}`)
+    } catch {
+      try {
+        const mapped = calibratePoint(corners, point)
+        placeCourtPoint(mapped)
+      } catch {
+        setError('Those four corners could not be mapped. Click the near left, near right, far right and far left again.')
+      }
+    }
+  }
+
+  async function restoreFile(file: File) {
+    try {
+      const restored = restoreProjectJson(await file.text())
+      if (sourceRef.current === 'api') {
+        try {
+          const latest = await getProject()
+          revisionRef.current = latest.revision
+        } catch {
+          // Keep the last known revision if the refresh fails.
+        }
+      }
+      commit(stampRevision(restored, revisionRef.current))
+      setSetId(restored.sets[0]?.id ?? '')
+      setRallyId(null)
+      setStatus('Project restored from JSON. Relink film on each set if the video IDs are missing.')
+    } catch {
+      setError('That file is not a Behind 6 project.')
+    }
+  }
+
+  if (!project || !currentSet || !scored) {
+    return <p className="hint" style={{ padding: 24 }}>Opening Behind 6</p>
+  }
+
+  const homeScore = report?.homeScore ?? scored.homeScore
+  const awayScore = report?.awayScore ?? scored.awayScore
+  const currentRow = scored.rows.find((row) => row.rallyId === currentRally?.id)
+  const serverId = currentRow
+    ? servingPlayerId(currentRow.server === 'home' ? currentSet.homeLineup : currentSet.awayLineup, currentRow.server === 'home' ? currentRow.homeRotation : currentRow.awayRotation)
+    : servingPlayerId(currentSet.firstServer === 'home' ? currentSet.homeLineup : currentSet.awayLineup, currentSet.firstServer === 'home' ? currentSet.homeRotation : currentSet.awayRotation)
+
+  const visiblePaths = pathsForSet(
+    currentSet,
+    pathSkill === 'all'
+      ? currentSet.rallies.flatMap((rally) => rally.contacts.filter((contact) => pathTeam === 'both' || contact.team === pathTeam))
+      : currentSet.rallies.flatMap((rally) =>
+          rally.contacts.filter((contact) => contact.skill === pathSkill && (pathTeam === 'both' || contact.team === pathTeam)),
+        ),
+  )
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <h1>Behind 6</h1>
+          <small>{project.name} · {source === 'api' ? 'server project' : 'local sample'}</small>
+        </div>
+        <nav className="nav" aria-label="Main views">
+          {(['review', 'court', 'report', 'team', 'backup'] as View[]).map((item) => (
+            <button key={item} aria-pressed={view === item} onClick={() => setView(item)}>
+              {item === 'review' ? 'Review' : item === 'court' ? 'Court' : item === 'report' ? 'Report' : item === 'team' ? 'Team' : 'Backup'}
+            </button>
+          ))}
+        </nav>
+      </header>
+
+      {error ? <p className="banner error" role="alert">{error}</p> : null}
+      {conflict ? (
+        <p className="banner conflict" role="alert">
+          A newer project is on the server.
+          <button onClick={() => { revisionRef.current = conflict.revision; setProject(conflict); setConflict(null); setDirty(false); setError(null) }}>Load server copy</button>
+          <button onClick={() => {
+            revisionRef.current = conflict.revision
+            setProject((current) => (current ? stampRevision(current, conflict.revision) : current))
+            setConflict(null)
+            setDirty(true)
+          }}>Keep my edits</button>
+        </p>
+      ) : null}
+
+      <div className="toolbar">
+        <div className="row">
+          <label className="field">
+            Import video into a fresh set
+            <input type="file" accept="video/*" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importVideo(file) }} />
+          </label>
+          <label className="field">
+            Relink film on this set
+            <input type="file" accept="video/*" onChange={(event) => { const file = event.target.files?.[0]; if (file) void attachFilm(file, 'relink') }} />
+          </label>
+          <button aria-pressed={modelsOn} onClick={() => setModelsOn((value) => !value)}>{modelsOn ? 'Detection on' : 'Detection off'}</button>
+          <button onClick={() => void loadSuggestions()} disabled={!currentSet.videoId || !modelsOn}>Run local detector</button>
+          <label className="field">
+            Import starter proposals
+            <input type="file" accept=".json,.csv,application/json,text/csv" disabled={!modelsOn} onChange={(event) => { const file = event.target.files?.[0]; if (file) void loadSuggestions(file) }} />
+          </label>
+        </div>
+        <p className="hint">Manual cuts stay available with detection off. Relink keeps the restored cuts. Space plays, arrows step frames, 1 or 2 marks the winner, Z undoes.</p>
+      </div>
+
+      {view === 'review' ? (
+        <div className="workspace">
+          <aside className="panel sidebar">
+            <strong>Sets</strong>
+            <div className="set-list">
+              {project.sets.map((set) => (
+                <button key={set.id} aria-current={set.id === currentSet.id} onClick={() => { setSetId(set.id); setRallyId(null); setPlayhead(0) }}>
+                  {set.name} · {set.near === 'home' ? project.home.name : project.away.name} near
+                </button>
+              ))}
+            </div>
+            <div className="scoreboard" aria-live="polite">
+              <div><small>{project.home.name}</small><strong>{homeScore}</strong></div>
+              <span>to</span>
+              <div><small>{project.away.name}</small><strong>{awayScore}</strong></div>
+            </div>
+            <p className="hint">
+              Serving {currentRow?.server ?? currentSet.firstServer}
+              {serverId ? ` · ${playerLabel(project, currentRow?.server ?? currentSet.firstServer, serverId)}` : ''}
+              {currentRow ? ` · rotation ${currentRow.server === 'home' ? currentRow.homeRotation : currentRow.awayRotation}` : ''}
+            </p>
+            <div className="rally-list">
+              {currentSet.rallies.map((rally, index) => (
+                <button key={rally.id} aria-current={rally.id === currentRally?.id} onClick={() => selectRally(rally)}>
+                  Rally {index + 1} · {rally.start.toFixed(1)}s · {rally.winner ?? 'open'}{rally.confirmed ? ' · confirmed' : ''}
+                </button>
+              ))}
+            </div>
+          </aside>
+
+          <section className="stage">
+            <div className="video-wrap" onClick={(event) => void onVideoClick(event)}>
+              {currentSet.videoId ? (
+                <video
+                  ref={videoRef}
+                  src={videoUrl(currentSet.videoId)}
+                  onLoadedMetadata={() => applyVideoSeek()}
+                  onTimeUpdate={(event) => setPlayhead(event.currentTarget.currentTime)}
+                  onEnded={() => setPlaying(false)}
+                />
+              ) : (
+                <div className="video-fallback">
+                  <div>
+                    <strong>No film on this set yet</strong>
+                    <p>The sample still lets you review tags, scores and the court. Import a recording to play the source.</p>
+                  </div>
+                </div>
+              )}
+              {calibrating ? <div className="corners" aria-hidden="true" /> : null}
+            </div>
+            <div className="transport">
+              <button onClick={togglePlay}>{playing ? 'Pause' : 'Play'}</button>
+              <button onClick={() => step(-1)}>Previous frame</button>
+              <button onClick={() => step(1)}>Next frame</button>
+              <span className="hint">{playhead.toFixed(2)}s / {(currentSet.duration || 0).toFixed(2)}s</span>
+              <button onClick={() => mutateSet(insertRally(currentSet, playhead))}>Insert rally</button>
+              <button onClick={() => currentRally && mutateSet(splitRally(currentSet, currentRally.id, playhead))} disabled={!currentRally}>Split</button>
+              <button onClick={() => currentRally && mutateSet(mergeWithNext(currentSet, currentRally.id))} disabled={!currentRally}>Merge next</button>
+              <button onClick={() => currentRally && mutateSet(trimRally(currentSet, currentRally.id, playhead, currentRally.end))} disabled={!currentRally}>Trim start</button>
+              <button onClick={() => currentRally && mutateSet(trimRally(currentSet, currentRally.id, currentRally.start, playhead))} disabled={!currentRally}>Trim end</button>
+            </div>
+            <div
+              className="timeline"
+              onClick={(event) => {
+                const rect = event.currentTarget.getBoundingClientRect()
+                const ratio = (event.clientX - rect.left) / rect.width
+                seek(ratio * (currentSet.duration || 1))
+              }}
+            >
+              {currentSet.rallies.map((rally) => {
+                const duration = currentSet.duration || 1
+                return (
+                  <button
+                    key={rally.id}
+                    className={`rally${rally.confirmed ? ' confirmed' : ''}${rally.id === currentRally?.id ? ' selected' : ''}`}
+                    style={{ left: `${(rally.start / duration) * 100}%`, width: `${Math.max(1.5, ((rally.end - rally.start) / duration) * 100)}%` }}
+                    onClick={(event) => { event.stopPropagation(); selectRally(rally) }}
+                  >
+                    {rally.winner ?? '·'}
+                  </button>
+                )
+              })}
+              <div className="playhead" style={{ left: `${((playhead / (currentSet.duration || 1)) * 100)}%` }} />
+            </div>
+          </section>
+
+          <aside className="panel inspector">
+            <strong>Selected rally</strong>
+            {currentRally ? (
+              <div className="stack">
+                <p className="hint">{currentRally.start.toFixed(2)}s to {currentRally.end.toFixed(2)}s</p>
+                <div className="row">
+                  <button onClick={() => markWinner('home')}>{project.home.name} won</button>
+                  <button onClick={() => markWinner('away')}>{project.away.name} won</button>
+                  <button onClick={() => markWinner('replay')}>Replay</button>
+                </div>
+                <button className="primary" onClick={confirmRally} disabled={!currentRally.winner}>Confirm point</button>
+                <label className="field">
+                  Add contact
+                  <select
+                    defaultValue=""
+                    onChange={(event) => {
+                      const skill = event.target.value as Skill
+                      if (!skill) return
+                      const team: Side = currentRow?.server ?? 'home'
+                      const added = addContact(currentSet, currentRally.id, { time: playhead, team, skill, playerId: null })
+                      mutateSet(added.set)
+                      setContactId(added.contactId)
+                      event.target.value = ''
+                    }}
+                  >
+                    <option value="">Choose a skill</option>
+                    {SKILLS.map((skill) => <option key={skill} value={skill}>{skill}</option>)}
+                  </select>
+                </label>
+                <div className="event-list">
+                  {currentRally.contacts.map((contact) => (
+                    <button key={contact.id} aria-current={contact.id === contactId} onClick={() => { setContactId(contact.id); seek(contact.time) }}>
+                      {contact.time.toFixed(2)}s · {contact.skill} · {playerLabel(project, contact.team, contact.playerId)} · {contact.outcome}
+                    </button>
+                  ))}
+                </div>
+                {currentContact ? (
+                  <div className="stack">
+                    <label className="field">Team
+                      <select value={currentContact.team} onChange={(event) => mutateSet(updateContact(currentSet, currentRally.id, currentContact.id, { team: event.target.value as Side, playerId: null }))}>
+                        <option value="home">{project.home.name}</option>
+                        <option value="away">{project.away.name}</option>
+                      </select>
+                    </label>
+                    <label className="field">Player
+                      <select value={currentContact.playerId ?? ''} onChange={(event) => mutateSet(updateContact(currentSet, currentRally.id, currentContact.id, { playerId: event.target.value || null }))}>
+                        <option value="">Unknown</option>
+                        {teamOf(project, currentContact.team).players.map((player) => (
+                          <option key={player.id} value={player.id}>#{player.number} {player.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="grid-2">
+                      <label className="field">Skill
+                        <select value={currentContact.skill} onChange={(event) => mutateSet(updateContact(currentSet, currentRally.id, currentContact.id, { skill: event.target.value as Skill }))}>
+                          {SKILLS.map((skill) => <option key={skill} value={skill}>{skill}</option>)}
+                        </select>
+                      </label>
+                      <label className="field">Outcome
+                        <select value={currentContact.outcome} onChange={(event) => mutateSet(updateContact(currentSet, currentRally.id, currentContact.id, { outcome: event.target.value }))}>
+                          {OUTCOMES.map((outcome) => <option key={outcome} value={outcome}>{outcome}</option>)}
+                        </select>
+                      </label>
+                    </div>
+                    <div className="grid-2">
+                      <label className="field">Grade
+                        <input value={currentContact.grade} onChange={(event) => mutateSet(updateContact(currentSet, currentRally.id, currentContact.id, { grade: event.target.value }))} />
+                      </label>
+                      <label className="field">Phase
+                        <input value={currentContact.phase} onChange={(event) => mutateSet(updateContact(currentSet, currentRally.id, currentContact.id, { phase: event.target.value }))} />
+                      </label>
+                    </div>
+                    <p className="hint">
+                      Origin {currentContact.origin ? `${currentContact.origin.x.toFixed(1)}, ${currentContact.origin.y.toFixed(1)}` : 'unknown'}
+                      {' · '}
+                      End {resolvedEnd(currentContact, currentRally.contacts) ? 'linked or placed' : 'unknown'}
+                    </p>
+                    <div className="row">
+                      <button onClick={() => { setEditCourt(true); setPlaceEnd(false); setView('court') }}>Place origin</button>
+                      <button onClick={() => { setEditCourt(true); setPlaceEnd(true); setView('court') }}>Place end</button>
+                    </div>
+                  </div>
+                ) : <p className="hint">Add a contact, then place it on the court.</p>}
+              </div>
+            ) : <p className="hint">Select a rally on the timeline or insert one at the playhead.</p>}
+          </aside>
+        </div>
+      ) : null}
+
+      {view === 'court' ? (
+        <section className="court-panel">
+          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+            <div className="nav">
+              <button aria-pressed={pathTeam === 'home'} onClick={() => setPathTeam('home')}>{project.home.name} paths</button>
+              <button aria-pressed={pathTeam === 'away'} onClick={() => setPathTeam('away')}>{project.away.name} paths</button>
+              <button aria-pressed={pathTeam === 'both'} onClick={() => setPathTeam('both')}>Both sides</button>
+            </div>
+            <div className="row">
+              <select value={pathSkill} onChange={(event) => setPathSkill(event.target.value as Skill | 'all')} aria-label="Path skill">
+                <option value="attack">Attacks</option>
+                <option value="serve">Serves</option>
+                <option value="dig">Digs</option>
+                <option value="all">Full contacts</option>
+              </select>
+              <button aria-pressed={courtView === 'team'} onClick={() => setCourtView('team')}>Team view</button>
+              <button aria-pressed={courtView === 'camera'} onClick={() => setCourtView('camera')}>Camera view</button>
+              <button aria-pressed={editCourt} onClick={() => setEditCourt((value) => !value)}>{editCourt ? 'Editing court' : 'Select paths'}</button>
+            </div>
+          </div>
+          <CourtDiagram
+            set={currentSet}
+            paths={visiblePaths}
+            selectedRallyId={rallyId}
+            selectedContactId={contactId}
+            view={courtView}
+            homeName={project.home.name}
+            awayName={project.away.name}
+            edit={editCourt}
+            onSelect={(nextRally, nextContact) => {
+              const rally = currentSet.rallies.find((item) => item.id === nextRally)
+              if (rally) {
+                selectRally(rally)
+                setContactId(nextContact)
+                setView('review')
+              }
+            }}
+            onPlace={placeCourtPoint}
+          />
+          <p className="hint">Open circles mark the hit. Arrows end at the next contact or the floor. Select a path to open its rally. Moving a linked dig moves the attack endpoint.</p>
+          <div className="event-list">
+            {visiblePaths.map((path) => (
+              <button
+                key={path.contact.id}
+                onClick={() => {
+                  const rally = currentSet.rallies.find((item) => item.id === path.rallyId)
+                  if (rally) {
+                    selectRally(rally)
+                    setContactId(path.contact.id)
+                    setView('review')
+                  }
+                }}
+              >
+                Open rally at {path.contact.time.toFixed(1)}s · {path.contact.skill} · {path.contact.outcome}
+              </button>
+            ))}
+          </div>
+          <div className="row">
+            <button onClick={() => { setCalibrating(true); setCorners([]); setView('review') }}>Mark four floor corners on the video</button>
+            <span className="hint">{calibrating ? `${corners.length} of 4 corners marked` : 'Calibration is optional.'}</span>
+          </div>
+        </section>
+      ) : null}
+
+      {view === 'report' ? (
+        <section className="report-panel">
+          <div className="scoreboard">
+            <div><small>{project.home.name}</small><strong>{homeScore}</strong></div>
+            <span>set score</span>
+            <div><small>{project.away.name}</small><strong>{awayScore}</strong></div>
+          </div>
+          <table>
+            <thead>
+              <tr><th>Rally</th><th>Before</th><th>Server</th><th>Home rot</th><th>Away rot</th><th>Winner</th></tr>
+            </thead>
+            <tbody>
+              {(report?.rows ?? scored.rows).map((row, index) => {
+                const rally = currentSet.rallies.find((item) => item.id === row.rallyId)
+                return (
+                  <tr key={row.rallyId}>
+                    <td><button onClick={() => rally && selectRally(rally)}>{index + 1}</button></td>
+                    <td>{row.homeScore} to {row.awayScore}</td>
+                    <td>{row.server}</td>
+                    <td>{row.homeRotation}</td>
+                    <td>{row.awayRotation}</td>
+                    <td>{rally?.winner ?? ''}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          <h2>Verified totals</h2>
+          <p className="hint">
+            Only confirmed contacts count. A lone serve tag does not become an ace.
+            {` ${project.home.name} conceded ${conceded.home}. ${project.away.name} conceded ${conceded.away}.`}
+          </p>
+          <table>
+            <thead>
+              <tr><th>Player</th><th>Attacks</th><th>Kills</th><th>Errors</th><th>Hit %</th><th>Digs</th><th>Aces</th><th>Conceded</th></tr>
+            </thead>
+            <tbody>
+              {stats.map((row) => (
+                <tr key={`${row.team}-${row.playerId ?? 'unknown'}`}>
+                  <td>{playerLabel(project, row.team, row.playerId)}</td>
+                  <td>{row.attacks}</td>
+                  <td>{row.kills}</td>
+                  <td>{row.errors}</td>
+                  <td>{formatHitting(hittingPercentage(row.kills, row.errors, row.attacks))}</td>
+                  <td>{row.digs}</td>
+                  <td>{row.aces}</td>
+                  <td>{row.pointsConceded}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <h2>Named filter</h2>
+          <div className="grid-2">
+            <label className="field">Name<input value={filterName} onChange={(event) => setFilterName(event.target.value)} /></label>
+            <label className="field">Team
+              <select value={criteria.team ?? ''} onChange={(event) => setCriteria({ ...criteria, team: event.target.value === 'home' || event.target.value === 'away' ? event.target.value : undefined })}>
+                <option value="">Both</option>
+                <option value="home">{project.home.name}</option>
+                <option value="away">{project.away.name}</option>
+              </select>
+            </label>
+            <label className="field">Skill
+              <select value={criteria.skill ?? ''} onChange={(event) => setCriteria({ ...criteria, skill: SKILLS.includes(event.target.value as Skill) ? event.target.value as Skill : undefined })}>
+                <option value="">Any</option>
+                {SKILLS.map((skill) => <option key={skill} value={skill}>{skill}</option>)}
+              </select>
+            </label>
+            <label className="field">Outcome
+              <select value={criteria.outcome ?? ''} onChange={(event) => setCriteria({ ...criteria, outcome: event.target.value || undefined })}>
+                <option value="">Any</option>
+                {OUTCOMES.map((outcome) => <option key={outcome} value={outcome}>{outcome}</option>)}
+              </select>
+            </label>
+            <label className="field">Player
+              <select value={criteria.playerId ?? ''} onChange={(event) => setCriteria({ ...criteria, playerId: event.target.value || undefined })}>
+                <option value="">Any</option>
+                <option value="unknown">Unknown</option>
+                {[...project.home.players, ...project.away.players].map((player) => (
+                  <option key={player.id} value={player.id}>#{player.number} {player.name}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field">Rotation
+              <input type="number" min={1} max={6} value={criteria.rotation ?? ''} onChange={(event) => setCriteria({ ...criteria, rotation: event.target.value ? Number(event.target.value) : undefined })} />
+            </label>
+            <label className="field">Rotation belongs to
+              <select value={criteria.rotationSide ?? ''} onChange={(event) => setCriteria({ ...criteria, rotationSide: event.target.value === 'home' || event.target.value === 'away' ? event.target.value : undefined })}>
+                <option value="">Contact team</option>
+                <option value="home">{project.home.name}</option>
+                <option value="away">{project.away.name}</option>
+              </select>
+            </label>
+            <label className="field">Result
+              <select value={criteria.result ?? ''} onChange={(event) => setCriteria({ ...criteria, result: event.target.value === 'scored' || event.target.value === 'conceded' ? event.target.value : undefined, side: criteria.side ?? 'home' })}>
+                <option value="">Any result</option>
+                <option value="scored">Points scored</option>
+                <option value="conceded">Points conceded</option>
+              </select>
+            </label>
+            <label className="field">Result for
+              <select value={criteria.side ?? 'home'} onChange={(event) => setCriteria({ ...criteria, side: event.target.value === 'away' ? 'away' : 'home' })}>
+                <option value="home">{project.home.name}</option>
+                <option value="away">{project.away.name}</option>
+              </select>
+            </label>
+          </div>
+          <div className="row">
+            <button onClick={() => commit(saveFilter(project, filterName.trim() || 'Untitled filter', { ...criteria, setId: currentSet.id }))}>Save filter</button>
+            <button className="primary" onClick={() => void renderReel()}>Download player reel</button>
+          </div>
+          <p className="hint">{uniqueRallyIntervals(matches).length} confirmed rallies match. Two contacts in one rally still make one clip.</p>
+          <div className="event-list">
+            {project.filters.map((filter) => (
+              <button key={filter.name} onClick={() => { setFilterName(filter.name); setCriteria(filter.criteria as FilterCriteria) }}>{filter.name}</button>
+            ))}
+            {uniqueRallyIntervals(matches).map((interval) => (
+              <button key={interval.id} onClick={() => {
+                const rally = currentSet.rallies.find((item) => item.id === interval.id)
+                if (rally) {
+                  selectRally(rally)
+                  setView('review')
+                }
+              }}>
+                Watch rally {interval.start.toFixed(1)}s to {interval.end.toFixed(1)}s
+              </button>
+            ))}
+          </div>
+          {reelLinks ? (
+            <p>
+              <a href={reelLinks.url}>Download reel</a>
+              {' · '}
+              <a href={reelLinks.manifestUrl}>Download manifest</a>
+            </p>
+          ) : null}
+          <h2>Complete set</h2>
+          <div className="grid-2">
+            <label className="field">Scorebook {project.home.name}<input value={expectedHome} onChange={(event) => setExpectedHome(event.target.value)} /></label>
+            <label className="field">Scorebook {project.away.name}<input value={expectedAway} onChange={(event) => setExpectedAway(event.target.value)} /></label>
+          </div>
+          <button
+            className="primary"
+            onClick={() => {
+              const check = scoreCheck(currentSet, Number(expectedHome), Number(expectedAway))
+              if (!canComplete(currentSet)) {
+                setError('Confirm every rally and mark a winner before completing the set.')
+                return
+              }
+              if (!check.ok) {
+                setError(`Score check failed. The film shows ${check.homeScore} to ${check.awayScore}.`)
+                return
+              }
+              mutateSet({ ...currentSet, complete: true })
+              setStatus('Set complete. Scores match the scorebook.')
+            }}
+          >
+            Complete set after score check
+          </button>
+          {currentSet.complete ? <p className="hint">This set is marked complete.</p> : null}
+        </section>
+      ) : null}
+
+      {view === 'team' ? (
+        <section className="team-panel">
+          <label className="field">Match name
+            <input value={project.name} onChange={(event) => commit({ ...project, name: event.target.value })} />
+          </label>
+          <div className="grid-2">
+            {(['home', 'away'] as Side[]).map((side) => {
+              const team = teamOf(project, side)
+              return (
+                <div key={side} className="stack">
+                  <label className="field">{side === 'home' ? 'Home team' : 'Away team'}
+                    <input value={team.name} onChange={(event) => commit({ ...project, [side]: { ...team, name: event.target.value } })} />
+                  </label>
+                  {team.players.map((player, index) => (
+                    <div className="grid-2" key={player.id}>
+                      <input aria-label={`${team.name} player ${index + 1} name`} value={player.name} onChange={(event) => {
+                        const players = team.players.map((item) => item.id === player.id ? { ...item, name: event.target.value } : item)
+                        commit({ ...project, [side]: { ...team, players } })
+                      }} />
+                      <input aria-label={`${team.name} player ${index + 1} number`} value={player.number} onChange={(event) => {
+                        const players = team.players.map((item) => item.id === player.id ? { ...item, number: event.target.value } : item)
+                        commit({ ...project, [side]: { ...team, players } })
+                      }} />
+                    </div>
+                  ))}
+                  <button onClick={() => {
+                    const players = [...team.players, { id: `${side}-${team.players.length + 1}-${Date.now()}`, name: 'New player', number: '' }]
+                    commit({ ...project, [side]: { ...team, players } })
+                  }}>Add player</button>
+                </div>
+              )
+            })}
+          </div>
+          <h2>Set start</h2>
+          <div className="grid-2">
+            <label className="field">Near side
+              <select value={currentSet.near} onChange={(event) => mutateSet({ ...currentSet, near: event.target.value as Side })}>
+                <option value="home">{project.home.name}</option>
+                <option value="away">{project.away.name}</option>
+              </select>
+            </label>
+            <label className="field">First serve
+              <select value={currentSet.firstServer} onChange={(event) => mutateSet({ ...currentSet, firstServer: event.target.value as Side })}>
+                <option value="home">{project.home.name}</option>
+                <option value="away">{project.away.name}</option>
+              </select>
+            </label>
+          </div>
+          {(['home', 'away'] as Side[]).map((side) => {
+            const lineup = side === 'home' ? currentSet.homeLineup : currentSet.awayLineup
+            const team = teamOf(project, side)
+            return (
+              <div key={side}>
+                <strong>{team.name} serving order</strong>
+                <div className="grid-2">
+                  {Array.from({ length: 6 }, (_, index) => (
+                    <label className="field" key={`${side}-${index}`}>Slot {index + 1}
+                      <select
+                        value={lineup[index] ?? ''}
+                        onChange={(event) => {
+                          const next = [...lineup]
+                          next[index] = event.target.value
+                          mutateSet(side === 'home' ? { ...currentSet, homeLineup: next } : { ...currentSet, awayLineup: next })
+                        }}
+                      >
+                        {team.players.map((player) => <option key={player.id} value={player.id}>#{player.number} {player.name}</option>)}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )
+          })}
+        </section>
+      ) : null}
+
+      {view === 'backup' ? (
+        <section className="backup-panel stack">
+          <p>Export the whole project, including scores, timestamps, grades and court locations. Restore replaces the open project.</p>
+          <button className="primary" onClick={() => downloadText(`${project.name.replace(/\s+/g, '-').toLowerCase()}.json`, exportProjectJson(project))}>Export project JSON</button>
+          <label className="field">Restore project JSON
+            <input type="file" accept="application/json,.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void restoreFile(file) }} />
+          </label>
+          <button onClick={() => { commit(cloneSample()); setSetId('set-1'); setStatus('Sample reloaded') }}>Reload local sample</button>
+        </section>
+      ) : null}
+
+      <footer className="statusbar">
+        <span>{status}{dirty ? ' · unsaved edits' : ''}</span>
+        <span>Play Space · frame step arrows · winner 1 or 2 · confirm Enter · undo Z · split S · merge M</span>
+      </footer>
+    </div>
+  )
+}

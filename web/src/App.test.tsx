@@ -1,0 +1,127 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import App from './App.tsx'
+import { cloneSample } from './sample.ts'
+import { exportProjectJson } from './persist.ts'
+import type { Project } from './schema.ts'
+
+function json(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+function sampleWithVideo(revision = 1): Project {
+  const project = cloneSample()
+  project.revision = revision
+  const first = project.sets[0]
+  const second = project.sets[1]
+  if (first) first.videoId = 'sample-set-1'
+  if (second) second.videoId = 'sample-set-2'
+  return project
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+  localStorage.clear()
+})
+
+describe('Behind 6 app', () => {
+  it('opens the local sample without a server', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('offline'))))
+    render(<App />)
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Behind 6' })).toBeInTheDocument()
+    })
+    expect(screen.getByText(/Harbor vs Ridge/)).toBeInTheDocument()
+    expect(within(screen.getByRole('navigation', { name: 'Main views' })).getByRole('button', { name: 'Review' })).toBeInTheDocument()
+  })
+
+  it('opens the chosen rally after leaving the court view and remounting video', async () => {
+    const project = sampleWithVideo()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path: string) => {
+        if (path === '/api/project') return json(project)
+        if (path.endsWith('/timing')) return json({ times: [0, 0.04, 24], duration: 60, fps: 25 })
+        if (path.startsWith('/api/report')) {
+          return json({ rows: [], homeScore: 0, awayScore: 0, stats: [] })
+        }
+        return json({}, 404)
+      }),
+    )
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByText(/server project/)
+    await user.click(within(screen.getByRole('navigation', { name: 'Main views' })).getByRole('button', { name: 'Court' }))
+    await user.click(screen.getByRole('button', { name: /Open rally at 26.4s/ }))
+    const video = await waitFor(() => {
+      const node = document.querySelector('video')
+      if (!node) throw new Error('video missing')
+      return node
+    })
+    Object.defineProperty(video, 'readyState', { configurable: true, value: 1 })
+    video.dispatchEvent(new Event('loadedmetadata'))
+    expect(screen.getByText(/24.00s to 29.60s/)).toBeInTheDocument()
+    expect(video.currentTime).toBe(24)
+  })
+
+  it('sends the latest server revision after undo, restore and keep my edits', async () => {
+    let revision = 1
+    const puts: number[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path: string, init?: RequestInit) => {
+        if (path === '/api/project' && (!init || init.method === 'GET' || !init.method)) {
+          return json(sampleWithVideo(revision))
+        }
+        if (path === '/api/project' && init?.method === 'PUT') {
+          const body = JSON.parse(String(init.body)) as Project
+          puts.push(body.revision)
+          if (body.revision !== revision) {
+            return json({ detail: 'stale revision', revision }, 409)
+          }
+          revision += 1
+          return json({ ...body, revision })
+        }
+        if (path.endsWith('/timing')) return json({ times: [0], duration: 60, fps: 30 })
+        if (path.startsWith('/api/report')) return json({ rows: [], homeScore: 0, awayScore: 0, stats: [] })
+        return json({}, 404)
+      }),
+    )
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByText(/server project/)
+    await user.click(within(screen.getByRole('navigation', { name: 'Main views' })).getByRole('button', { name: 'Team' }))
+    const matchName = screen.getByDisplayValue('Harbor vs Ridge')
+    await user.clear(matchName)
+    await user.type(matchName, 'Harbor edited')
+    await waitFor(() => expect(puts.length).toBeGreaterThan(0), { timeout: 2000 })
+    await user.click(within(screen.getByRole('navigation', { name: 'Main views' })).getByRole('button', { name: 'Review' }))
+    await user.keyboard('z')
+    await waitFor(() => expect(puts.length).toBeGreaterThan(1), { timeout: 2000 })
+    expect(puts.at(-1)).toBeGreaterThan(1)
+
+    const restore = new File([exportProjectJson(cloneSample())], 'project.json', { type: 'application/json' })
+    await user.click(within(screen.getByRole('navigation', { name: 'Main views' })).getByRole('button', { name: 'Backup' }))
+    const input = screen.getByLabelText('Restore project JSON')
+    await user.upload(input, restore)
+    await waitFor(() => expect(puts.at(-1)).toBe(revision - 1), { timeout: 2000 })
+  })
+
+  it('scopes report matches to the current set', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('offline'))))
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Behind 6' })
+    const nav = () => within(screen.getByRole('navigation', { name: 'Main views' }))
+    await user.click(nav().getByRole('button', { name: 'Report' }))
+    expect(screen.getByText(/confirmed rallies match/)).toBeInTheDocument()
+    const firstCount = screen.getByText(/confirmed rallies match/).textContent
+    await user.click(nav().getByRole('button', { name: 'Review' }))
+    await user.click(screen.getByRole('button', { name: /Set 2/ }))
+    await user.click(nav().getByRole('button', { name: 'Report' }))
+    expect(screen.getByText(/confirmed rallies match/).textContent).not.toBe(firstCount)
+    expect(screen.queryByText(/Watch rally 2.0s/)).not.toBeInTheDocument()
+  })
+})
