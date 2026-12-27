@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 
 from server.store import Store
 from server.tracking import register_tracking_routes
+from server.main import create_app
 from vision.tracking_fixtures import fixtures
 
 
@@ -122,5 +123,12 @@ def test_bad_inputs_return_400(tmp_path):
     assert http.post("/api/tracking/evaluate", content='{"frames":[{"detections":[{"box":[0,0,Infinity,1]}]}]}').status_code == 400
     assert http.post("/api/tracking/evaluate", content='{"frames":[{"detections":[]}],"events":[{"id":"x","radius":NaN}]}').status_code == 400
     assert http.post("/api/tracking/evaluate", json={"frames": [{"detections": []}], "events": [{"id": "x"}, {"id": "x"}]}).status_code == 400
+    assert http.post("/api/tracking/evaluate", content="{").status_code == 400
+    assert http.patch("/api/tracking/settings", content="{").status_code == 400
+
+
+def test_main_app_registers_tracking_and_rejects_malformed_json(tmp_path):
+    http = TestClient(create_app(Store(tmp_path, seed_sample=False)), raise_server_exceptions=False)
+    assert http.get("/api/tracking/settings").status_code == 200
     assert http.post("/api/tracking/evaluate", content="{").status_code == 400
     assert http.patch("/api/tracking/settings", content="{").status_code == 400
