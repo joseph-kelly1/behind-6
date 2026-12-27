@@ -1,8 +1,12 @@
+from fractions import Fraction
+from pathlib import Path
+
+import av
 import cv2
 import numpy as np
 import pytest
 
-from vision.media import calibrate
+from vision.media import calibrate, make_sample, prepare
 
 
 CORNERS = [[100.0, 950.0], [1720.0, 950.0], [1250.0, 240.0], [570.0, 240.0]]
@@ -43,3 +47,115 @@ def test_calibrate_round_trip_known_floor_points():
         got = calibrate(CORNERS, pixel.tolist())
         assert got["x"] == pytest.approx(court_pt[1], abs=1e-3)
         assert got["y"] == pytest.approx(court_pt[0], abs=1e-3)
+
+
+def _decode_video(path):
+    frames = []
+    times = []
+    with av.open(str(path)) as container:
+        origin = 0.0
+        stream = container.streams.video[0]
+        if stream.start_time is not None:
+            origin = float(stream.start_time * stream.time_base)
+        for frame in container.decode(video=0):
+            frames.append(frame.to_ndarray(format="bgr24"))
+            times.append(float(frame.pts * frame.time_base) - origin if frame.pts is not None else 0.0)
+        has_audio = bool(container.streams.audio)
+    audio_samples = 0
+    if has_audio:
+        with av.open(str(path)) as container:
+            for frame in container.decode(audio=0):
+                audio_samples += frame.samples
+    return frames, times, audio_samples
+
+
+def _write_vfr_clip(path, pts_ms, with_audio=True):
+    path = Path(path)
+    with av.open(str(path), mode="w") as output:
+        video = output.add_stream("libx264", rate=25)
+        video.codec_context.width = 320
+        video.codec_context.height = 240
+        video.codec_context.pix_fmt = "yuv420p"
+        video.codec_context.time_base = Fraction(1, 1000)
+        video.time_base = Fraction(1, 1000)
+        video.codec_context.options = {"crf": "18", "preset": "veryfast"}
+        sound = None
+        if with_audio:
+            sound = output.add_stream("aac", rate=16000)
+            sound.codec_context.layout = "mono"
+        for index, pts in enumerate(pts_ms):
+            image = np.zeros((240, 320, 3), dtype=np.uint8)
+            image[:, :] = (20 + index * 15, 80, 180)
+            cv2.putText(image, f"{pts}", (20, 120), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (255, 255, 255), 2)
+            frame = av.VideoFrame.from_ndarray(image, format="bgr24")
+            frame.pts = int(pts)
+            frame.time_base = Fraction(1, 1000)
+            for packet in video.encode(frame):
+                output.mux(packet)
+        for packet in video.encode():
+            output.mux(packet)
+        if sound is not None:
+            duration = (pts_ms[-1] + 80) / 1000
+            total = int(duration * 16000)
+            samples = (0.2 * np.sin(2 * np.pi * 440 * np.arange(total) / 16000)).astype(np.float32)
+            hop = 1024
+            audio_pts = 0
+            for start in range(0, total, hop):
+                chunk = samples[start : start + hop]
+                if len(chunk) < hop:
+                    chunk = np.pad(chunk, (0, hop - len(chunk)))
+                frame = av.AudioFrame.from_ndarray(chunk.reshape(1, -1), format="flt", layout="mono")
+                frame.sample_rate = 16000
+                frame.pts = audio_pts
+                audio_pts += hop
+                for packet in sound.encode(frame):
+                    output.mux(packet)
+            for packet in sound.encode():
+                output.mux(packet)
+    return path
+
+
+def test_make_sample_writes_playable_sixty_second_clip(tmp_path):
+    path = tmp_path / "sample.mp4"
+    make_sample(path)
+    frames, times, audio_samples = _decode_video(path)
+    assert path.is_file() and path.stat().st_size > 1000
+    assert len(frames) >= 60 * 25
+    assert times[-1] >= 58.5
+    assert audio_samples > 16000
+    first, mid, last = frames[0], frames[len(frames) // 2], frames[-1]
+    assert first.shape[0] >= 240 and first.shape[1] >= 320
+    clock = (slice(50, 90), slice(40, 220))
+    assert np.mean(np.abs(frames[30][clock].astype(np.int16) - frames[300][clock].astype(np.int16))) > 2.0
+    def ball_pixels(frame):
+        court = frame[140:500, 80:880]
+        return int(np.count_nonzero(np.all(court >= 230, axis=2)))
+
+    rally_hits = 0
+    for start in (2.0, 8.0, 14.0, 20.0, 26.0, 32.0, 38.0, 44.0, 50.0, 56.0):
+        if ball_pixels(frames[int((start + 1.0) * 30)]) > ball_pixels(frames[int((start - 0.6) * 30)]) + 20:
+            rally_hits += 1
+    assert rally_hits == 10
+    assert np.mean(np.abs(first.astype(np.int16) - last.astype(np.int16))) > 1.0
+    assert np.mean(np.abs(mid.astype(np.int16) - last.astype(np.int16))) > 0.5
+
+
+def test_prepare_preserves_vfr_times_and_audio(tmp_path):
+    pts_ms = [0, 40, 100, 140, 220, 260, 340, 500]
+    source = _write_vfr_clip(tmp_path / "vfr.mp4", pts_ms, with_audio=True)
+    playback = tmp_path / "playback.mp4"
+    info = prepare(source, playback)
+    source_frames, source_times, source_audio = _decode_video(source)
+    play_frames, play_times, play_audio = _decode_video(playback)
+    assert len(info["times"]) == len(source_frames)
+    assert info["duration"] > 0.4
+    assert info["fps"] > 0
+    np.testing.assert_allclose(info["times"], source_times, atol=0.002)
+    assert len(play_frames) == len(source_frames)
+    np.testing.assert_allclose(play_times, info["times"], atol=0.003)
+    deltas = np.diff(info["times"])
+    assert np.max(deltas) - np.min(deltas) > 0.03
+    assert source_audio > 0
+    assert play_audio > 0
+    with av.open(str(playback)) as container:
+        assert container.streams.video[0].codec_context.name == "h264"

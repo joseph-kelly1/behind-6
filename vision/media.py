@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import sys
+from fractions import Fraction
 from pathlib import Path
 
+import av
 import cv2
 import numpy as np
 
@@ -13,6 +15,16 @@ if str(_STARTER) not in sys.path:
     sys.path.insert(0, str(_STARTER))
 
 from vball import court  # noqa: E402
+
+_TIME_BASE = Fraction(1, 90000)
+_SAMPLE_SECONDS = 60.0
+_SAMPLE_FPS = 30
+_SAMPLE_WIDTH = 960
+_SAMPLE_HEIGHT = 540
+_SAMPLE_RATE = 16000
+_RALLY_STARTS = tuple(2.0 + 6.0 * i for i in range(10))
+_RALLY_LENGTH = 3.4
+_COURT_CORNERS = np.float32([[50, 475], [910, 475], [700, 130], [260, 130]])
 
 
 def calibrate(corners, point):
@@ -29,3 +41,263 @@ def calibrate(corners, point):
     homography = cv2.getPerspectiveTransform(model, image)
     mapped = court.to_court(homography, [point])[0]
     return {"x": float(mapped[1]), "y": float(mapped[0])}
+
+
+def make_sample(path):
+    """Write a 60 second browser-playable synthetic match clip."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    frame_count = int(round(_SAMPLE_SECONDS * _SAMPLE_FPS))
+    audio = _sample_audio(frame_count / _SAMPLE_FPS)
+    with av.open(str(path), mode="w", options={"movflags": "+faststart"}) as output:
+        video = _add_video_stream(output, _SAMPLE_WIDTH, _SAMPLE_HEIGHT, _SAMPLE_FPS, Fraction(1, _SAMPLE_FPS))
+        sound = _add_audio_stream(output, _SAMPLE_RATE, "mono")
+        for index in range(frame_count):
+            seconds = index / _SAMPLE_FPS
+            frame = av.VideoFrame.from_ndarray(_draw_sample_frame(seconds), format="bgr24")
+            frame.pts = index
+            frame.time_base = Fraction(1, _SAMPLE_FPS)
+            for packet in video.encode(frame):
+                output.mux(packet)
+        for packet in video.encode():
+            output.mux(packet)
+        _encode_audio(output, sound, audio, _SAMPLE_RATE, "mono")
+    return path
+
+
+def prepare(source, playback):
+    """Write an H.264 playback copy and return source timing."""
+    source = Path(source)
+    playback = Path(playback)
+    if not source.is_file():
+        raise FileNotFoundError(source)
+    playback.parent.mkdir(parents=True, exist_ok=True)
+    times, duration, fps, width, height, has_audio = _probe_video(source)
+    with av.open(str(source)) as incoming, av.open(
+        str(playback), mode="w", options={"movflags": "+faststart"}
+    ) as output:
+        video = _add_video_stream(output, width, height, fps, _TIME_BASE)
+        sound = _add_audio_stream(output, 48000, "stereo") if has_audio else None
+        resampler = av.AudioResampler(format="fltp", layout="stereo", rate=48000) if has_audio else None
+        frame_index = 0
+        for frame in incoming.decode(video=0):
+            if frame_index >= len(times):
+                break
+            image = frame.to_ndarray(format="bgr24")
+            if image.shape[1] != width or image.shape[0] != height:
+                image = cv2.resize(image, (width, height))
+            encoded = av.VideoFrame.from_ndarray(image, format="bgr24")
+            encoded.pts = int(round(times[frame_index] / float(_TIME_BASE)))
+            encoded.time_base = _TIME_BASE
+            for packet in video.encode(encoded):
+                output.mux(packet)
+            frame_index += 1
+        for packet in video.encode():
+            output.mux(packet)
+        if has_audio:
+            incoming.seek(0)
+            _transcode_audio(incoming, output, sound, resampler)
+    return {"duration": float(duration), "fps": float(fps), "times": times}
+
+
+def _add_video_stream(output, width, height, fps, time_base):
+    stream = output.add_stream("libx264", rate=max(1, int(round(fps)) or 30))
+    stream.codec_context.width = int(width)
+    stream.codec_context.height = int(height)
+    stream.codec_context.pix_fmt = "yuv420p"
+    stream.codec_context.time_base = time_base
+    stream.time_base = time_base
+    stream.codec_context.options = {"crf": "23", "preset": "veryfast"}
+    return stream
+
+
+def _add_audio_stream(output, rate, layout):
+    stream = output.add_stream("aac", rate=rate)
+    stream.codec_context.layout = layout
+    stream.codec_context.time_base = Fraction(1, rate)
+    stream.time_base = Fraction(1, rate)
+    return stream
+
+
+def _probe_video(source):
+    with av.open(str(source)) as container:
+        if not container.streams.video:
+            raise ValueError(f"no video stream in {source}")
+        stream = container.streams.video[0]
+        origin = _stream_origin(stream)
+        times = []
+        width = int(stream.codec_context.width)
+        height = int(stream.codec_context.height)
+        last_duration = None
+        for frame in container.decode(video=0):
+            times.append(_frame_seconds(frame, origin))
+            duration_ticks = getattr(frame, "duration", None) or 0
+            if duration_ticks:
+                last_duration = float(duration_ticks * frame.time_base)
+            width = frame.width
+            height = frame.height
+        if not times:
+            raise ValueError(f"no readable frames in {source}")
+        fps = _average_fps(times, stream)
+        if last_duration is None:
+            last_duration = 1.0 / fps if fps > 0 else 0.0
+        duration = times[-1] + last_duration
+        if container.duration:
+            container_duration = float(container.duration) / 1_000_000
+            if container_duration > duration:
+                duration = container_duration
+        width -= width % 2
+        height -= height % 2
+        return times, duration, fps, width, height, bool(container.streams.audio)
+
+
+def _transcode_audio(incoming, output, sound, resampler):
+    next_pts = 0
+    for frame in incoming.decode(audio=0):
+        next_pts = _encode_resampled(output, sound, resampler.resample(frame), next_pts)
+    next_pts = _encode_resampled(output, sound, resampler.resample(None), next_pts)
+    for packet in sound.encode():
+        output.mux(packet)
+    return next_pts
+
+
+def _encode_resampled(output, sound, converted, next_pts):
+    frames = converted if isinstance(converted, list) else [converted]
+    for item in frames:
+        if item is None:
+            continue
+        item.pts = next_pts
+        item.time_base = Fraction(1, item.sample_rate)
+        next_pts += item.samples
+        for packet in sound.encode(item):
+            output.mux(packet)
+    return next_pts
+
+
+def _encode_audio(output, stream, samples, rate, layout):
+    samples = np.asarray(samples, dtype=np.float32)
+    hop = 1024
+    pts = 0
+    channels = 1 if layout == "mono" else 2
+    for start in range(0, len(samples), hop):
+        chunk = samples[start : start + hop]
+        if len(chunk) < hop:
+            chunk = np.pad(chunk, (0, hop - len(chunk)))
+        array = chunk.reshape(1, -1) if channels == 1 else np.stack([chunk, chunk])
+        frame = av.AudioFrame.from_ndarray(array, format="flt" if channels == 1 else "fltp", layout=layout)
+        frame.sample_rate = rate
+        frame.pts = pts
+        frame.time_base = Fraction(1, rate)
+        pts += hop
+        for packet in stream.encode(frame):
+            output.mux(packet)
+    for packet in stream.encode():
+        output.mux(packet)
+
+
+def _sample_audio(duration):
+    total = int(round(duration * _SAMPLE_RATE))
+    timeline = np.arange(total, dtype=np.float32) / _SAMPLE_RATE
+    wave = 0.04 * np.sin(2 * np.pi * 196 * timeline)
+    for start in _RALLY_STARTS:
+        mask = (timeline >= start) & (timeline < start + 0.12)
+        wave[mask] += 0.25 * np.sin(2 * np.pi * 660 * timeline[mask])
+    return np.clip(wave, -0.9, 0.9)
+
+
+def _draw_sample_frame(seconds):
+    image = np.zeros((_SAMPLE_HEIGHT, _SAMPLE_WIDTH, 3), dtype=np.uint8)
+    image[:] = (36, 92, 48)
+    cv2.fillConvexPoly(image, _COURT_CORNERS.astype(np.int32), (46, 128, 196))
+    cv2.polylines(image, [_COURT_CORNERS.astype(np.int32)], True, (240, 240, 240), 2)
+    near_left, near_right, far_right, far_left = _COURT_CORNERS
+    net_left = _lerp(near_left, far_left, 0.5)
+    net_right = _lerp(near_right, far_right, 0.5)
+    cv2.line(image, _as_point(net_left), _as_point(net_right), (250, 250, 250), 2)
+    for depth in (1.0 / 3.0, 2.0 / 3.0):
+        left = _lerp(near_left, far_left, depth)
+        right = _lerp(near_right, far_right, depth)
+        cv2.line(image, _as_point(left), _as_point(right), (220, 220, 220), 1)
+    ball = _ball_position(seconds)
+    if ball is not None:
+        cv2.circle(image, ball, 11, (250, 250, 250), -1)
+        cv2.circle(image, ball, 11, (40, 40, 40), 2)
+        cv2.circle(image, (ball[0] + 18, ball[1] - 10), 4, (30, 30, 220), -1)
+    marker_x = int(40 + (seconds / _SAMPLE_SECONDS) * (_SAMPLE_WIDTH - 80))
+    cv2.rectangle(image, (40, 24), (_SAMPLE_WIDTH - 40, 40), (20, 20, 20), -1)
+    cv2.rectangle(image, (40, 24), (marker_x, 40), (40, 200, 255), -1)
+    cv2.putText(
+        image,
+        f"{seconds:05.2f}s",
+        (40, 78),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        1.1,
+        (255, 255, 255),
+        2,
+        cv2.LINE_AA,
+    )
+    rally = _rally_index(seconds)
+    label = f"point {rally}" if rally else "dead ball"
+    cv2.putText(
+        image,
+        label,
+        (40, 112),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.8,
+        (230, 230, 230),
+        2,
+        cv2.LINE_AA,
+    )
+    return image
+
+
+def _ball_position(seconds):
+    rally = _rally_index(seconds)
+    if rally is None:
+        return None
+    start = _RALLY_STARTS[rally - 1]
+    phase = (seconds - start) / _RALLY_LENGTH
+    depth = 0.15 + 0.7 * (0.5 - 0.5 * np.cos(2 * np.pi * phase * 2))
+    side = 0.25 + 0.5 * (0.5 + 0.5 * np.sin(2 * np.pi * phase * 3 + rally))
+    near_left, near_right, far_right, far_left = _COURT_CORNERS
+    left = _lerp(near_left, far_left, depth)
+    right = _lerp(near_right, far_right, depth)
+    point = _lerp(left, right, side)
+    bounce = 18 * abs(np.sin(2 * np.pi * phase * 4))
+    return int(point[0]), int(point[1] - bounce)
+
+
+def _rally_index(seconds):
+    for index, start in enumerate(_RALLY_STARTS, start=1):
+        if start <= seconds < start + _RALLY_LENGTH:
+            return index
+    return None
+
+
+def _lerp(a, b, t):
+    return (1.0 - t) * np.asarray(a, dtype=np.float32) + t * np.asarray(b, dtype=np.float32)
+
+
+def _as_point(value):
+    return int(round(float(value[0]))), int(round(float(value[1])))
+
+
+def _stream_origin(stream):
+    if stream.start_time is not None:
+        return float(stream.start_time * stream.time_base)
+    return 0.0
+
+
+def _frame_seconds(frame, origin):
+    if frame.pts is None:
+        return 0.0
+    return float(frame.pts * frame.time_base) - origin
+
+
+def _average_fps(times, stream):
+    if len(times) >= 2 and times[-1] > times[0]:
+        return (len(times) - 1) / (times[-1] - times[0])
+    rate = stream.average_rate or stream.base_rate or stream.guessed_rate
+    if rate:
+        return float(rate)
+    return 30.0
