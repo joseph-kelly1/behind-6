@@ -2,6 +2,7 @@ import copy
 import json
 import os
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi import FastAPI
 from fastapi import HTTPException
@@ -60,12 +61,14 @@ def test_import_same_key_updates_snapshot_without_double_counting(tmp_path, monk
     project = fixture("tournament-match-a.json")
     body = {"tournament": "Invitational", "imports": [{"project": project, "matchKey": "game-a"}]}
     client.post("/api/season/import", json=body)
+    original_id = client.post("/api/season/export").json()["entries"][0]["id"]
     changed = copy.deepcopy(project)
     changed["name"] = "Reviewed name"
     response = client.post("/api/season/import", json={**body, "imports": [{"project": changed, "matchKey": "game-a"}]})
     assert response.json()["updated"] == ["game-a"]
     assert response.json()["matchCount"] == 1
     assert response.json()["report"]["matches"][0]["name"] == "Reviewed name"
+    assert client.post("/api/season/export").json()["entries"][0]["id"] == original_id
 
 
 def test_current_project_is_included_and_updated_by_fixed_key(tmp_path, monkeypatch):
@@ -139,6 +142,47 @@ def test_invalid_project_and_role_fail_closed(tmp_path, monkeypatch):
     assert response.status_code == 403
 
 
+def test_distinct_match_keys_for_same_project_get_unique_ids_and_restore(tmp_path, monkeypatch):
+    client, _store = make_client(tmp_path, monkeypatch)
+    project = fixture("tournament-match-a.json")
+    result = client.post("/api/season/import", json={
+        "tournament": "Invitational",
+        "imports": [
+            {"project": project, "matchKey": "one"},
+            {"project": project, "matchKey": "two"},
+        ],
+    })
+    assert result.status_code == 200
+    bundle = client.post("/api/season/export").json()
+    assert len({entry["id"] for entry in bundle["entries"]}) == 2
+    assert client.post("/api/season/restore", json=bundle).status_code == 200
+
+
+def test_player_aliases_can_be_saved_and_unlinked_without_unknown_credit(tmp_path, monkeypatch):
+    client, _store = make_client(tmp_path, monkeypatch)
+    project = fixture("tournament-match-a.json")
+    client.post("/api/season/import", json={"tournament": "Invitational", "imports": [{"project": project, "matchKey": "game-a"}]})
+    alias_key = "game-a:home:h2"
+    linked = client.post("/api/season/import", json={"tournament": "Invitational", "imports": [], "playerAliases": {alias_key: "club-player-17"}})
+    assert any(row["playerKey"] == "club-player-17" for row in linked.json()["report"]["players"])
+    unlinked = client.post("/api/season/import", json={"tournament": "Invitational", "imports": [], "playerAliases": {alias_key: None}})
+    assert not any(row["playerKey"] == "club-player-17" for row in unlinked.json()["report"]["players"])
+
+
+def test_report_sorts_mixed_dates_and_preserves_fractional_block_shares():
+    project = fixture("tournament-match-a.json")
+    fake_stats = {"players": [{"team": "home", "playerId": "h1", "blockShares": 0.5,
+                                "attackAttempts": 0, "attackKills": 0, "attackErrors": 0}]}
+    entry = {"id": "one", "matchKey": "one", "project": project, "playedAt": None}
+    with patch("scoring.season.match_stats", return_value=fake_stats):
+        report = season_report([
+            entry,
+            {**entry, "id": "two", "matchKey": "two", "playedAt": "2026-12-20"},
+        ])
+    assert [match["id"] for match in report["matches"]] == ["one", "two"]
+    assert sum(player["stats"].get("blockShares", 0) for player in report["players"]) == 1.0
+
+
 def test_restore_rejects_bad_identity_and_mixed_played_at_before_writing(tmp_path, monkeypatch):
     client, _store = make_client(tmp_path, monkeypatch)
     project = fixture("tournament-match-a.json")
@@ -148,6 +192,7 @@ def test_restore_rejects_bad_identity_and_mixed_played_at_before_writing(tmp_pat
     assert client.post("/api/season/restore", json=base).status_code == 200
     for bad in (
         {**base, "entries": [{**entry, "id": None}]},
+        {**base, "entries": [entry, {**entry, "matchKey": "game-two"}]},
         {**base, "entries": [{**entry, "playedAt": 3}]},
         {**base, "entries": [entry, entry]},
         {**base, "entries": [{**entry, "tournament": " "}]},
@@ -155,6 +200,8 @@ def test_restore_rejects_bad_identity_and_mixed_played_at_before_writing(tmp_pat
     ):
         assert client.post("/api/season/restore", json=bad).status_code == 400
         assert client.get("/api/season").json()["matchCount"] == 1
+    mixed = {**base, "entries": [entry, {**entry, "id": "game-two", "matchKey": "game-two", "playedAt": "2026-12-20"}]}
+    assert client.post("/api/season/restore", json=mixed).status_code == 200
 
 
 def _raise_for_edit(action):

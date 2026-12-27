@@ -8,7 +8,6 @@ import json
 
 from scoring.match_stats import match_stats
 from scoring.rotations import walk_set
-from server.validate import validate_project
 
 
 def project_digest(project: dict) -> str:
@@ -34,7 +33,7 @@ def season_report(entries: list[dict], aliases: dict[str, str] | None = None) ->
     players: dict[str, dict] = {}
     matches = []
     totals = {"homeWins": 0, "awayWins": 0, "sets": 0, "homePoints": 0, "awayPoints": 0}
-    for entry in sorted(entries, key=lambda item: (item.get("playedAt", ""), item["id"])):
+    for entry in sorted(entries, key=lambda item: (item.get("playedAt") or "", item["id"])):
         project = entry["project"]
         team_names = {side: project[side]["name"] for side in ("home", "away")}
         match = {"id": entry["id"], "matchKey": entry["matchKey"], "sourceName": entry.get("sourceName"),
@@ -57,11 +56,11 @@ def season_report(entries: list[dict], aliases: dict[str, str] | None = None) ->
                 key = aliases.get(f"{entry['matchKey']}:{side}:{line['playerId']}", aliases.get(f"{side}:{line['playerId']}", player_key(side, found, entry["id"]) if found else f"match:{entry['id']}:{side}:unknown"))
             row = players.setdefault(key, {"playerKey": key, "name": found["name"] if found else "Unknown", "team": team_names[side], "matches": 0,
                                            "stats": defaultdict(int), "identitySources": []})
-            for stat in ("attackAttempts", "attackKills", "attackErrors", "serveAces", "digs", "setAssists", "blockSolos", "blockAssists", "receptionGraded", "receptionPositive"):
-                row["stats"][stat] += int(line.get(stat, 0) or 0)
+            for stat in ("attackAttempts", "attackKills", "attackErrors", "serveAces", "digs", "setAssists", "blockSolos", "blockAssists", "blockShares", "receptionGraded", "receptionPositive"):
+                row["stats"][stat] += line.get(stat, 0) or 0
             row["matches"] += 1
-            for stat in ("attackAttempts", "attackKills", "attackErrors", "serveAces", "digs", "setAssists", "blockSolos", "blockAssists", "receptionGraded", "receptionPositive"):
-                aggregate_teams[side][stat] += int(line.get(stat, 0) or 0)
+            for stat in ("attackAttempts", "attackKills", "attackErrors", "serveAces", "digs", "setAssists", "blockSolos", "blockAssists", "blockShares", "receptionGraded", "receptionPositive"):
+                aggregate_teams[side][stat] += line.get(stat, 0) or 0
         for set_obj in project.get("sets", []):
             walked = walk_set(set_obj, project)
             hs, aw = int(walked.get("homeScore", 0)), int(walked.get("awayScore", 0))
@@ -86,5 +85,3 @@ def season_report(entries: list[dict], aliases: dict[str, str] | None = None) ->
         player_rows.append({**row, "stats": values})
     player_rows.sort(key=lambda row: (row["team"].casefold(), row["name"].casefold(), row["playerKey"]))
     return {"matches": matches, "players": player_rows, "totals": totals, "matchCount": len(matches)}
-
-

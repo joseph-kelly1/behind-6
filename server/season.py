@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from threading import RLock
+from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request
 
@@ -61,11 +62,11 @@ def register_season_routes(app: FastAPI, resolve_store, require_access) -> None:
         if not isinstance(body, dict):
             raise HTTPException(status_code=400, detail="Import body must be an object")
         incoming = body.get("imports", [])
-        if not isinstance(incoming, list) or len(incoming) > 100:
-            raise HTTPException(status_code=400, detail="imports must be a list of at most 100 projects")
+        if not isinstance(incoming, list) or len(incoming) > 1000:
+            raise HTTPException(status_code=400, detail="imports must be a list of at most 1000 projects")
         aliases = body.get("playerAliases", {})
-        if not isinstance(aliases, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in aliases.items()):
-            raise HTTPException(status_code=400, detail="playerAliases must map strings to strings")
+        if not isinstance(aliases, dict) or any(not isinstance(k, str) or (v is not None and not isinstance(v, str)) for k, v in aliases.items()):
+            raise HTTPException(status_code=400, detail="playerAliases must map strings to player IDs or null")
         tournament = body.get("tournament", "Unassigned tournament")
         if not isinstance(tournament, str) or not tournament.strip():
             raise HTTPException(status_code=400, detail="tournament must be a nonempty string")
@@ -105,21 +106,33 @@ def register_season_routes(app: FastAPI, resolve_store, require_access) -> None:
             prepared = [({**entry, "matchKey": "current-project"} if entry["digest"] == current_digest else entry) for entry in prepared]
         with lock_for(store):
             data = load(store)
-            data["aliases"].update(aliases)
+            for alias_key, canonical_id in aliases.items():
+                if canonical_id is None:
+                    data["aliases"].pop(alias_key, None)
+                else:
+                    data["aliases"][alias_key] = canonical_id
             by_key = {entry["matchKey"]: entry for entry in data["entries"]}
+            used_ids = {entry.get("id") for entry in data["entries"]}
             imported, updated, skipped = [], [], []
             for entry in prepared:
                 old = by_key.get(entry["matchKey"])
                 if old and old.get("digest") == entry["digest"] and old.get("tournament") == entry["tournament"]:
                     skipped.append(entry["matchKey"])
                     continue
-                new = {"id": old["id"] if old else f"match-{entry['digest'][:16]}", "matchKey": entry["matchKey"],
+                match_id = old["id"] if old else f"match-{uuid4().hex}"
+                while not old and match_id in used_ids:
+                    match_id = f"match-{uuid4().hex}"
+                if not old:
+                    used_ids.add(match_id)
+                new = {"id": match_id, "matchKey": entry["matchKey"],
                        "sourceName": entry["sourceName"], "tournament": entry["tournament"], "digest": entry["digest"],
                        "playedAt": old.get("playedAt") if old else None, "project": entry["project"]}
                 by_key[entry["matchKey"]] = new
                 (updated if old else imported).append(entry["matchKey"])
+            if len(by_key) > 1000:
+                raise HTTPException(status_code=400, detail="A season can contain at most 1000 matches")
             data["entries"] = list(by_key.values())
-            if prepared:
+            if prepared or aliases:
                 try:
                     response(data)
                     json.dumps(data, ensure_ascii=False)
@@ -151,12 +164,14 @@ def register_season_routes(app: FastAPI, resolve_store, require_access) -> None:
         if not isinstance(entries, list) or len(entries) > 1000:
             raise HTTPException(status_code=400, detail="Season bundle entries are invalid")
         seen_keys = set()
+        seen_ids = set()
         for entry in entries:
             if not isinstance(entry, dict) or not isinstance(entry.get("matchKey"), str) or not entry["matchKey"].strip():
                 raise HTTPException(status_code=400, detail="Season bundle match is invalid")
-            if entry["matchKey"] in seen_keys or not isinstance(entry.get("id"), str) or not entry["id"].strip():
+            if entry["matchKey"] in seen_keys or not isinstance(entry.get("id"), str) or not entry["id"].strip() or entry["id"] in seen_ids:
                 raise HTTPException(status_code=400, detail="Season bundle contains duplicate or missing match identity")
             seen_keys.add(entry["matchKey"])
+            seen_ids.add(entry["id"])
             if not isinstance(entry.get("tournament"), str) or not entry["tournament"].strip():
                 raise HTTPException(status_code=400, detail="Season bundle tournament is invalid")
             if entry.get("playedAt") is not None and not isinstance(entry.get("playedAt"), str):
