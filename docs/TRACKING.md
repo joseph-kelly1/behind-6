@@ -1,6 +1,6 @@
 # Local tracking experiment
 
-The tracking API is a review tool. It does not edit rallies, award stats, or change a score. Suggestions remain provisional. The module uses frame observations supplied as JSON. A separate local extraction tool will be documented in [OBSERVATIONS.md](OBSERVATIONS.md) when available.
+Tracking uses frame observations supplied as JSON. It leaves rallies, scores and player totals unchanged. Load a fictional example in Tracking or [extract observations from a short clip](OBSERVATIONS.md). You must supply jersey readings separately. The video tool detects motion and cannot read numbers.
 
 ## Routes
 

@@ -108,4 +108,4 @@ Turn ball detection and rally suggestions off on the policy page, or leave them 
 
 ## Limits
 
-The first club pilot runs on one computer. It does not track substitutions or liberos. Tracking uses local observations and leaves match totals unchanged. Providers simulates checks and charges on the club computer. No film leaves the app through these tools.
+The first club pilot runs on one computer. It does not track substitutions or liberos. Tracking uses local observations and leaves match totals unchanged. The Providers view simulates checks and charges on the club computer. No film leaves the app through these tools.
