@@ -100,7 +100,7 @@ export function CourtDiagram({
         <text x="205" y="31">{leftName.toUpperCase()}</text>
         <text x="475" y="31">{rightName.toUpperCase()}</text>
       </g>
-      {paths.map((path) => {
+      {[...paths].sort((a, b) => b.contact.time - a.contact.time).map((path) => {
         if (!path.contact.origin) {
           return null
         }
@@ -128,7 +128,7 @@ export function CourtDiagram({
               }
             }}
           >
-            {end ? <path d={d} stroke="transparent" strokeWidth="14" fill="none" /> : null}
+            {end ? <path d={d} stroke="transparent" strokeWidth="6" fill="none" /> : null}
             {end ? <path d={d} stroke="white" opacity=".65" fill="none" strokeWidth="4.6" /> : null}
             {end ? <path d={d} stroke={ink} fill="none" strokeWidth={active ? 3.8 : 2.5} /> : null}
             <circle cx={start.x} cy={start.y} r="4.5" stroke={ink} strokeWidth="2.3" fill="white" />

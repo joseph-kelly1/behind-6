@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { cloneSample } from '../sample.ts'
-import { applySuggestions, insertRally, mergeWithNext, splitRally, trimRally } from './timeline.ts'
+import { applySuggestions, insertRally, mergeWithNext, rallyAtTime, splitRally, trimRally } from './timeline.ts'
 import { exportProjectJson, restoreProjectJson } from '../persist.ts'
 import { frameForTime, stepTime, timeForFrame } from './video.ts'
 
@@ -75,6 +75,17 @@ describe('timeline edits', () => {
     const again = applySuggestions(restored, [{ start: 30, end: 32 }])
     expect(again.rallies.some((rally) => rally.start === 10.6)).toBe(true)
     expect(again.rallies.some((rally) => rally.start === 12.2)).toBe(true)
+  })
+
+  it('prefers the rally that starts on a shared split boundary', () => {
+    const set = cloneSample().sets[0]
+    if (!set) {
+      throw new Error('missing set')
+    }
+    const split = splitRally(set, 'r1', 4.2)
+    const right = split.rallies.find((rally) => rally.start === 4.2)
+    expect(right).toBeTruthy()
+    expect(rallyAtTime(split, 4.2)?.id).toBe(right?.id)
   })
 
   it('refuses to insert a rally that overlaps an existing cut', () => {

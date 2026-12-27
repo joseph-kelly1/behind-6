@@ -17,7 +17,11 @@ function sanitizeLinks(contacts: Contact[]): Contact[] {
 }
 
 export function rallyAtTime(set: MatchSet, time: number): Rally | null {
-  return set.rallies.find((rally) => time >= rally.start && time <= rally.end) ?? null
+  const hits = set.rallies.filter((rally) => time >= rally.start && time <= rally.end)
+  if (hits.length === 0) {
+    return null
+  }
+  return hits.reduce((best, rally) => (rally.start >= best.start ? rally : best))
 }
 
 export function insertRally(set: MatchSet, time: number, length = 3): MatchSet {

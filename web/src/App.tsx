@@ -65,6 +65,7 @@ export default function App() {
   const [undo, setUndo] = useState<Project[]>([])
   const [dirty, setDirty] = useState(false)
   const [status, setStatus] = useState('Loading sample')
+  const [saveNote, setSaveNote] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [conflict, setConflict] = useState<Project | null>(null)
   const [timesByVideo, setTimesByVideo] = useState<Record<string, number[]>>({})
@@ -281,7 +282,7 @@ export default function App() {
     saveLocalTimes(timesRef.current)
     if (sourceRef.current !== 'api') {
       setDirty(false)
-      setStatus('Saved in this browser')
+      setSaveNote('Saved in this browser')
       return
     }
     try {
@@ -293,7 +294,7 @@ export default function App() {
       }
       setProject(saved)
       setDirty(false)
-      setStatus(`Saved revision ${saved.revision}`)
+      setSaveNote(`Saved revision ${saved.revision}`)
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
         try {
@@ -318,6 +319,7 @@ export default function App() {
     }
     setProject(next)
     setDirty(true)
+    setSaveNote('')
     setError(null)
   }
 
@@ -335,12 +337,16 @@ export default function App() {
     setDirty(true)
   }
 
-  function seek(time: number) {
+  function seek(time: number, keepRallyId?: string | null) {
     if (!currentSet) return
     const next = clampTime(time, currentSet.duration || time)
     setPlayhead(next)
     pendingSeek.current = next
     applyVideoSeek()
+    if (keepRallyId) {
+      setRallyId(keepRallyId)
+      return
+    }
     const hit = rallyAtTime(currentSet, next)
     if (hit) {
       setRallyId(hit.id)
@@ -359,7 +365,7 @@ export default function App() {
   function selectRally(rally: Rally) {
     setRallyId(rally.id)
     setContactId(rally.contacts[0]?.id ?? null)
-    seek(rally.start)
+    seek(rally.start, rally.id)
     setPlaying(false)
   }
 
@@ -560,7 +566,7 @@ export default function App() {
           <button onClick={() => void loadSuggestions()} disabled={!currentSet.videoId || !modelsOn}>Run local detector</button>
           <label className="field">
             Import starter proposals
-            <input type="file" accept=".json,.csv,application/json,text/csv" disabled={!modelsOn} onChange={(event) => { const file = event.target.files?.[0]; if (file) void loadSuggestions(file) }} />
+            <input type="file" accept=".json,.csv,application/json,text/csv" onChange={(event) => { const file = event.target.files?.[0]; if (file) void loadSuggestions(file) }} />
           </label>
         </div>
         <p className="hint">Manual cuts stay available with detection off. Relink keeps the restored cuts. Space plays, arrows step frames, 1 or 2 marks the winner, Z undoes.</p>
@@ -590,7 +596,7 @@ export default function App() {
             <div className="rally-list">
               {currentSet.rallies.map((rally, index) => (
                 <button key={rally.id} aria-current={rally.id === currentRally?.id} onClick={() => selectRally(rally)}>
-                  Rally {index + 1} · {rally.start.toFixed(1)}s · {rally.winner ?? 'open'}{rally.confirmed ? ' · confirmed' : ''}
+                  Rally {index + 1} · {rally.start.toFixed(1)}s · {rally.winner === 'replay' ? 'let' : (rally.winner ?? 'open')}{rally.confirmed ? ' · confirmed' : ''}
                 </button>
               ))}
             </div>
@@ -642,9 +648,9 @@ export default function App() {
                     key={rally.id}
                     className={`rally${rally.confirmed ? ' confirmed' : ''}${rally.id === currentRally?.id ? ' selected' : ''}`}
                     style={{ left: `${(rally.start / duration) * 100}%`, width: `${Math.max(1.5, ((rally.end - rally.start) / duration) * 100)}%` }}
-                    onClick={(event) => { event.stopPropagation(); selectRally(rally) }}
+                    onClick={() => selectRally(rally)}
                   >
-                    {rally.winner ?? '·'}
+                    {rally.winner === 'replay' ? 'let' : (rally.winner ?? '·')}
                   </button>
                 )
               })}
@@ -858,22 +864,22 @@ export default function App() {
           </table>
           <h2>Named filter</h2>
           <div className="grid-2">
-            <label className="field">Name<input value={filterName} onChange={(event) => setFilterName(event.target.value)} /></label>
+            <label className="field">Name<input aria-label="Name" value={filterName} onChange={(event) => setFilterName(event.target.value)} /></label>
             <label className="field">Team
-              <select value={criteria.team ?? ''} onChange={(event) => setCriteria({ ...criteria, team: event.target.value === 'home' || event.target.value === 'away' ? event.target.value : undefined })}>
+              <select aria-label="Team" value={criteria.team ?? ''} onChange={(event) => setCriteria({ ...criteria, team: event.target.value === 'home' || event.target.value === 'away' ? event.target.value : undefined })}>
                 <option value="">Both</option>
                 <option value="home">{project.home.name}</option>
                 <option value="away">{project.away.name}</option>
               </select>
             </label>
             <label className="field">Skill
-              <select value={criteria.skill ?? ''} onChange={(event) => setCriteria({ ...criteria, skill: SKILLS.includes(event.target.value as Skill) ? event.target.value as Skill : undefined })}>
+              <select aria-label="Skill" value={criteria.skill ?? ''} onChange={(event) => setCriteria({ ...criteria, skill: SKILLS.includes(event.target.value as Skill) ? event.target.value as Skill : undefined })}>
                 <option value="">Any</option>
                 {SKILLS.map((skill) => <option key={skill} value={skill}>{skill}</option>)}
               </select>
             </label>
             <label className="field">Outcome
-              <select value={criteria.outcome ?? ''} onChange={(event) => setCriteria({ ...criteria, outcome: event.target.value || undefined })}>
+              <select aria-label="Outcome" value={criteria.outcome ?? ''} onChange={(event) => setCriteria({ ...criteria, outcome: event.target.value || undefined })}>
                 <option value="">Any</option>
                 {OUTCOMES.map((outcome) => <option key={outcome} value={outcome}>{outcome}</option>)}
               </select>
@@ -892,7 +898,7 @@ export default function App() {
             </label>
             <label className="field">Rotation belongs to
               <select value={criteria.rotationSide ?? ''} onChange={(event) => setCriteria({ ...criteria, rotationSide: event.target.value === 'home' || event.target.value === 'away' ? event.target.value : undefined })}>
-                <option value="">Contact team</option>
+                <option value="">Side of the contact</option>
                 <option value="home">{project.home.name}</option>
                 <option value="away">{project.away.name}</option>
               </select>
@@ -1054,7 +1060,7 @@ export default function App() {
       ) : null}
 
       <footer className="statusbar">
-        <span>{status}{dirty ? ' · unsaved edits' : ''}</span>
+        <span>{status}{dirty ? ' · unsaved edits' : saveNote ? ` · ${saveNote}` : ''}</span>
         <span>Play Space · frame step arrows · winner 1 or 2 · confirm Enter · undo Z · split S · merge M</span>
       </footer>
     </div>
