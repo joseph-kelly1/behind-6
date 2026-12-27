@@ -723,7 +723,7 @@ export default function App() {
             <p className="hint">
               Serving {currentRow?.server ?? currentSet.firstServer}
               {serverId ? ` · ${playerLabel(project, currentRow?.server ?? currentSet.firstServer, serverId)}` : ''}
-              {currentRow ? ` · ${project.home.name} rotation ${currentRow.homeRotation} · ${project.away.name} rotation ${currentRow.awayRotation}` : ''}
+              {` · ${project.home.name} rotation ${currentRow?.homeRotation ?? currentSet.homeRotation} · ${project.away.name} rotation ${currentRow?.awayRotation ?? currentSet.awayRotation}`}
               {` · ${rallyNear === 'home' ? project.home.name : project.away.name} near`}
             </p>
             <div className="lineup-strip">
