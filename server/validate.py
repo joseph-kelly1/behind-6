@@ -7,6 +7,18 @@ from server.ids import is_safe_id
 SIDES = {"home", "away"}
 WINNERS = {"home", "away", "replay", None}
 SKILLS = {"attack", "dig", "serve", "reception", "set", "block"}
+CHANGE_KINDS = {
+    "switch",
+    "adjustment",
+    "sanction",
+    "checkpoint",
+    "substitution",
+    "libero",
+    "return",
+}
+BLOCK_CREDIT = {"solo", "assist", "touch", "deflection", "error"}
+STRING_CONTACT_FIELDS = ("type", "target", "tempo", "linkedId")
+BOOL_CONTACT_FIELDS = ("assist", "opportunity", "controlled", "disputed")
 
 
 def validate_project(body: object) -> dict:
@@ -20,6 +32,12 @@ def validate_project(body: object) -> dict:
         raise ValueError("Project name must be a nonempty string")
     _team(body.get("home"), "home")
     _team(body.get("away"), "away")
+    if "rubricVersion" in body and body.get("rubricVersion") is not None:
+        if not isinstance(body.get("rubricVersion"), str):
+            raise ValueError("Project rubricVersion must be a string")
+    if "rules" in body and body.get("rules") is not None:
+        if not isinstance(body.get("rules"), dict):
+            raise ValueError("Project rules must be an object")
     sets = body.get("sets")
     if not isinstance(sets, list):
         raise ValueError("Project sets must be a list")
@@ -89,6 +107,21 @@ def _set(item: object, seen_sets: set[str]) -> None:
             raise ValueError(f"Set {key} must be an integer")
     if not isinstance(item.get("complete"), bool):
         raise ValueError("Set complete must be a boolean")
+    for key in ("homeSetters", "awaySetters"):
+        if key not in item or item.get(key) is None:
+            continue
+        setters = item.get(key)
+        if not isinstance(setters, list) or not all(isinstance(slot, int) for slot in setters):
+            raise ValueError(f"Set {key} must be a list of integers")
+        if any(slot < 1 or slot > 6 for slot in setters):
+            raise ValueError(f"Set {key} must use slot numbers 1 through 6")
+    if "changes" in item and item.get("changes") is not None:
+        changes = item.get("changes")
+        if not isinstance(changes, list):
+            raise ValueError("Set changes must be a list")
+        seen_changes = set()
+        for change in changes:
+            _change(change, seen_changes)
     rallies = item.get("rallies")
     if not isinstance(rallies, list):
         raise ValueError("Set rallies must be a list")
@@ -113,6 +146,9 @@ def _rally(rally: object, seen: set[str]) -> None:
         raise ValueError("Rally winner must be home, away, replay or null")
     if not isinstance(rally.get("confirmed"), bool):
         raise ValueError("Rally confirmed must be a boolean")
+    if "cause" in rally and rally.get("cause") is not None:
+        if not isinstance(rally.get("cause"), str):
+            raise ValueError("Rally cause must be a string")
     contacts = rally.get("contacts")
     if not isinstance(contacts, list):
         raise ValueError("Rally contacts must be a list")
@@ -151,3 +187,55 @@ def _contact(contact: object, seen: set[str]) -> None:
     next_id = contact.get("nextId")
     if next_id is not None and not isinstance(next_id, str):
         raise ValueError("Contact nextId must be a string or null")
+    for key in STRING_CONTACT_FIELDS:
+        if key not in contact or contact.get(key) is None:
+            continue
+        if not isinstance(contact.get(key), str):
+            raise ValueError(f"Contact {key} must be a string")
+    for key in BOOL_CONTACT_FIELDS:
+        if key not in contact or contact.get(key) is None:
+            continue
+        if not isinstance(contact.get(key), bool):
+            raise ValueError(f"Contact {key} must be a boolean")
+    if "participants" in contact and contact.get("participants") is not None:
+        participants = contact.get("participants")
+        if not isinstance(participants, list) or not all(isinstance(pid, str) for pid in participants):
+            raise ValueError("Contact participants must be a list of player ids")
+    if "blockCredit" in contact and contact.get("blockCredit") is not None:
+        if contact.get("blockCredit") not in BLOCK_CREDIT:
+            raise ValueError("Contact blockCredit is not recognised")
+
+
+def _change(change: object, seen: set[str]) -> None:
+    if not isinstance(change, dict):
+        raise ValueError("Each change must be an object")
+    change_id = change.get("id")
+    if not isinstance(change_id, str) or not change_id:
+        raise ValueError("Change id must be a string")
+    if change_id in seen:
+        raise ValueError("Duplicate change id")
+    seen.add(change_id)
+    rally_id = change.get("rallyId")
+    if not isinstance(rally_id, str) or not rally_id:
+        raise ValueError("Change rallyId must be a string")
+    if change.get("kind") not in CHANGE_KINDS:
+        raise ValueError("Change kind is not recognised")
+    team = change.get("team")
+    if team is not None and team not in SIDES:
+        raise ValueError("Change team must be home or away")
+    if "slot" in change and change.get("slot") is not None:
+        if not isinstance(change.get("slot"), int):
+            raise ValueError("Change slot must be an integer")
+    player_id = change.get("playerId")
+    if player_id is not None and not isinstance(player_id, str):
+        raise ValueError("Change playerId must be a string or null")
+    if "delta" in change and change.get("delta") is not None:
+        if not isinstance(change.get("delta"), (int, float)):
+            raise ValueError("Change delta must be a number")
+    for key in ("homeScore", "awayScore"):
+        if key in change and change.get(key) is not None:
+            if not isinstance(change.get(key), (int, float)):
+                raise ValueError(f"Change {key} must be a number")
+    if "reason" in change and change.get("reason") is not None:
+        if not isinstance(change.get("reason"), str):
+            raise ValueError("Change reason must be a string")
