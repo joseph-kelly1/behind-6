@@ -77,10 +77,7 @@ export const LineupChangeSchema = z.looseObject({
   reason: z.string().nullish(),
 })
 
-export const RulesSchema = z.looseObject({
-  maxSubstitutions: z.number().nullish(),
-  allowLibero: z.boolean().nullish(),
-})
+export const RulesSchema = z.record(z.string(), z.unknown())
 
 export const SetSchema = z.looseObject({
   id: z.string(),
@@ -167,14 +164,34 @@ export const MatchReportSetSchema = z.looseObject({
   complete: z.boolean(),
 })
 
+export const MatchStatsSliceSchema = z.looseObject({
+  players: z.array(z.record(z.string(), z.unknown())),
+  teams: z.array(z.record(z.string(), z.unknown())),
+  partial: z.boolean().optional(),
+  rubricVersion: z.string().nullish(),
+})
+
 export const MatchReportSchema = z.looseObject({
   sets: z.array(MatchReportSetSchema),
-  stats: z.looseObject({
-    players: z.array(z.record(z.string(), z.unknown())),
-    teams: z.array(z.record(z.string(), z.unknown())),
-    partial: z.boolean(),
-    rubricVersion: z.string().nullish(),
-  }),
+  stats: z
+    .looseObject({
+      players: z.array(z.record(z.string(), z.unknown())),
+      teams: z.array(z.record(z.string(), z.unknown())),
+      partial: z.boolean(),
+      rubricVersion: z.string().nullish(),
+      rotationTeam: SideSchema.optional(),
+      rotation: z.number().nullable().optional(),
+      rotationRows: z
+        .array(
+          z.looseObject({
+            rotation: z.number(),
+            players: z.array(z.record(z.string(), z.unknown())),
+            teams: z.array(z.record(z.string(), z.unknown())),
+          }),
+        )
+        .optional(),
+    })
+    .nullable(),
 })
 
 export const HistoryListSchema = z.looseObject({

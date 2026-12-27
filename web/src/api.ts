@@ -1,14 +1,19 @@
 import {
   CalibrateSchema,
+  parseHistoryList,
+  parseMatchReport,
   parseProject,
   ReelSchema,
   ReportSchema,
   SuggestionsSchema,
   TimingSchema,
   VideoImportSchema,
+  type HistoryList,
+  type MatchReport,
   type Project,
   type ReelResult,
   type Report,
+  type Side,
   type Suggestions,
   type Timing,
   type VideoImport,
@@ -71,6 +76,27 @@ export async function putProject(project: Project): Promise<Project> {
 
 export async function getReport(setId: string): Promise<Report> {
   return ReportSchema.parse(await request(`/api/report?setId=${encodeURIComponent(setId)}`))
+}
+
+export async function getMatchReport(query: {
+  setId?: string
+  rotationTeam?: Side
+  rotation?: number
+} = {}): Promise<MatchReport> {
+  const params = new URLSearchParams()
+  if (query.setId) params.set('setId', query.setId)
+  params.set('rotationTeam', query.rotationTeam ?? 'home')
+  if (query.rotation) params.set('rotation', String(query.rotation))
+  const suffix = params.toString()
+  return parseMatchReport(await request(`/api/match-report${suffix ? `?${suffix}` : ''}`))
+}
+
+export async function getHistory(): Promise<HistoryList> {
+  return parseHistoryList(await request('/api/history'))
+}
+
+export async function getHistoryRevision(revision: number): Promise<Project> {
+  return parseProject(await request(`/api/history/${encodeURIComponent(String(revision))}`))
 }
 
 export async function postVideo(file: File): Promise<VideoImport> {
