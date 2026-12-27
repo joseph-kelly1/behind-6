@@ -74,7 +74,7 @@ Start with a short MP4 recorded at a constant frame rate. Open the numbered clip
 
 Open [the court demo](docs/court-demo.html) in a browser after cloning the repository. Switch between teams, filter by hitter and select a path to inspect a play. The demo uses fictional rallies.
 
-See the [implementation plan](docs/IMPLEMENTATION.md) for the roadmap and source repositories. The shared first demo contract is in [server/contract.md](server/contract.md).
+See the [implementation plan](docs/IMPLEMENTATION.md) for the roadmap and source repositories. The shared first demo contract is in [server/contract.md](server/contract.md). Officers handing a match to the next person, exporting reports or working offline should follow the [officer guide](docs/OFFICER.md).
 
 ## License
 

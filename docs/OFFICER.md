@@ -1,0 +1,109 @@
+# Officer guide
+
+This guide is for a club officer who runs Behind 6 on a team computer, exports reports, and hands the match to the next officer. The app stays on the local machine. It needs no provider account and no network after the first dependency install.
+
+Substitution tracking and libero tracking are out of scope. Starting lineups stay the six serving slots. Rotation reports stay available.
+
+## Start and work offline
+
+From the repository root:
+
+```sh
+uv sync --python 3.13
+(cd web && npm ci && npm run build)
+uv run --python 3.13 uvicorn server.main:app --host 127.0.0.1 --port 8000
+```
+
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000). After that first install, unplug the network if you want a fully offline review. Manual tagging, scoring, reports, CSV export, backup and restore keep working with ball detection and rally suggestions switched off.
+
+Match data lives in `data/` unless `BEHIND6_DATA` points at another folder. Keep team footage and backups off public commits.
+
+## Club mode and local mode
+
+Until an owner completes setup, the server stays in local mode. There is no signup. The caller has every right, including export, backup and restore.
+
+Protected club mode starts after `POST /api/club/setup`. Each club then has its own isolated store. A session is bound to one club. A member of one club cannot read another club's film, reports, project or backups.
+
+`GET /api/session` reports the current mode, user, club, owner flag and policy.
+
+Roles:
+
+- An admin manages members, ownership, policy, backups and restore.
+- A coach can review, upload, export reports and save the project.
+- A player can read permitted film and reports. Player export stays off until an admin sets `playerExport` to true.
+
+New clubs start with ball detection and rally suggestions on, and with player upload and player export off.
+
+Policy switches live on `PATCH /api/policy` and require an admin. Manual review stays available when both analysis switches are off.
+
+## Export a CSV report
+
+`GET /api/export.csv` downloads the six skill team and player report. Optional query fields match the match report:
+
+- `setId` limits the report to one set. An unknown set returns HTTP 404.
+- `rotationTeam` is `home` or `away`. The default is `home`.
+- `rotation` is `1` through `6`. Omit it for every rally.
+
+The file uses the same verified totals as `scoring.match_stats`. It includes the selected player and team rows, all six rotation buckets, and the pre rally walk rows for score, server and rotation.
+
+Cells that a spreadsheet might treat as a formula are prefixed so they stay text.
+
+Admin and coach can export. A player can export only when `playerExport` is true. Local mode can export.
+
+## Back up a club
+
+`GET /api/backup` requires admin. Local mode can also download a backup.
+
+Query field `includeMedia` is `true` or `false`. The default is `false`.
+
+The response is a streamed ZIP with backup format version 1:
+
+- `manifest.json` with format version, checksums and whether media is included
+- `project.json` with the current project
+- `history.json` with saved project snapshots
+- `media.json` with film references, durations, frame times and checksums
+- `reports/match.json` and `reports/export.csv`
+- original and playback film under `media/` when `includeMedia=true`
+
+The archive does not include accounts, password hashes, sessions, membership, roles, ownership or policy.
+
+Keep one backup with media for handoff, and keep a second copy of the original camera files if the ZIP would be too large to move.
+
+## Restore a backup
+
+`POST /api/restore` requires admin. Send multipart fields `file` and `revision`. `revision` must be the current project revision. A stale revision returns HTTP 409 and leaves the saved project unchanged.
+
+On success the server returns the restored project with `revision` incremented by one.
+
+Restore reads the ZIP by member name. It rejects path traversal, unexpected files, checksum mismatches, missing project data and damaged archives. A rejected restore does not overwrite the current project.
+
+Restore replaces that club's project events, history and, when the archive includes media, film files. Membership, roles, ownership and policy stay as they were.
+
+Film IDs are remapped when a destination already holds a different file under the same ID. That keeps one club from picking up another club's footage.
+
+## Relink missing film
+
+A backup with `includeMedia=false` restores scores, timestamps, grades and links, but it does not carry the video bytes. If a set then has no playable file, import the original recording with `POST /api/video` and save the new `videoId` on the set. The existing relink flow is unchanged.
+
+Deleting a playback copy never deletes the original. If the original is missing, restore from a media backup or relink the camera file.
+
+## Handoff to the next officer
+
+1. Finish the score check and mark each reviewed set complete.
+2. Download `GET /api/export.csv` and compare the totals with the scorebook.
+3. Download `GET /api/backup?includeMedia=true` and copy the ZIP to the incoming officer's computer.
+4. On a clean install, start the app, complete club setup if needed, then `POST /api/restore` with the ZIP and the current revision.
+5. Open a late rally and confirm the film seeks to the tagged contact.
+6. Confirm scores, timestamps, grades and court links match the outgoing copy.
+7. Incoming officers should add their own admin login. Do not copy password hashes or session cookies. Those values are not in the backup.
+8. After the restore check, the outgoing officer can revoke old access.
+
+If the incoming computer already has a club, restore into that club as an admin. Do not unpack the ZIP by hand into another club's data folder.
+
+## Working without models
+
+Turn ball detection and rally suggestions off on the policy page, or leave them off for a new workflow that starts from manual cuts. Tag rallies, confirm winners, grade the six skills and export the same CSV. Backup and restore do not need a model file.
+
+## Limits
+
+The first club pilot runs on one computer. It does not track substitutions or liberos. It does not send film to an external service. Treat every backup ZIP as private team data.
