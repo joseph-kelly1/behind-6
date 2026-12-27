@@ -7,10 +7,12 @@ This file is the contract for the first demo. The backend owns `server/`, `scori
 Run from the repository root:
 
 ```
+uv sync --python 3.13
+(cd web && npm ci && npm run build)
 uv run --python 3.13 uvicorn server.main:app --host 127.0.0.1 --port 8000
 ```
 
-The server listens on loopback port 8000. It serves the built UI from `web/dist` and the JSON API under `/api`.
+The server listens on loopback port 8000. It serves the built UI from `web/dist` and the JSON API under `/api`. Build the UI first or the root path can only return JSON.
 
 ## Project
 
@@ -74,17 +76,20 @@ Verified stats only. A lone serve tag cannot earn an inferred ace. Unconfirmed r
 {
   rows: [{ rallyId, homeScore, awayScore, server, homeRotation, awayRotation }],
   homeScore, awayScore,
+  homePointsConceded, awayPointsConceded,
   stats: [{ team, playerId, attacks, kills, errors, digs, aces, pointsConceded }]
 }
 ```
 
-`server` is `"home"` or `"away"`. Scores on each row are the scores before that rally starts.
+`server` is `"home"` or `"away"`. Scores on each row are the scores before that rally starts. Team points conceded count each confirmed opposing win once. Stats `playerId` may be null for unknown credited contacts. Replay contacts are skipped. The errors column counts attack errors only.
 
 ## Video
 
 `POST /api/video` multipart field `file` returns `{ videoId, duration, fps, times }`. `times` is the list of source presentation times in seconds.
 
 `GET /api/video/{videoId}` serves the playback copy and supports HTTP Range requests.
+
+`GET /api/video/{videoId}/timing` returns `{ times, duration, fps }` so the UI can step frames after a reload.
 
 Media IDs are opaque and path safe. A blank reinstall seeds the sample again. Relink by posting a new file and writing the new `videoId` onto the set.
 
@@ -115,7 +120,7 @@ All file arguments are `pathlib.Path`.
 - `render(source, output, intervals, before, after)` writes the reel and returns a JSON compatible manifest.
 - `calibrate(corners, point)` returns `{ x, y }`.
 
-The sample project attaches one synthetic 60 second clip per set through `vision.media.make_sample`.
+The sample project attaches one synthetic 60 second clip through `vision.media.make_sample` and reuses that source for both sets. Sample rally windows follow the ten points drawn in that clip.
 
 ## Seed
 
