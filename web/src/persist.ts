@@ -46,6 +46,15 @@ export function loadLocalTimes(): Record<string, number[]> {
   }
 }
 
+export function clearPrivateCache(): void {
+  try {
+    localStorage.removeItem(STORAGE_KEY)
+    localStorage.removeItem(TIMES_KEY)
+  } catch {
+    // Ignore storage access errors while signing out.
+  }
+}
+
 export function saveLocalTimes(times: Record<string, number[]>): boolean {
   try {
     localStorage.setItem(TIMES_KEY, JSON.stringify(times))

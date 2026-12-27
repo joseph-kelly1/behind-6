@@ -236,6 +236,79 @@ export const CalibrateSchema = z.object({
   y: z.number(),
 })
 
+export const RoleSchema = z.enum(['admin', 'coach', 'player'])
+
+export const PolicySchema = z.object({
+  ballDetection: z.boolean(),
+  rallySuggestions: z.boolean(),
+  playerUpload: z.boolean(),
+  playerExport: z.boolean(),
+})
+
+export const SessionSchema = z.object({
+  mode: z.enum(['local', 'club']),
+  user: z
+    .object({
+      id: z.string(),
+      name: z.string(),
+      role: RoleSchema,
+    })
+    .nullable(),
+  club: z
+    .object({
+      id: z.string(),
+      name: z.string(),
+    })
+    .nullable(),
+  owner: z.boolean(),
+  policy: PolicySchema,
+})
+
+export const ClubListSchema = z.object({
+  clubs: z.array(z.object({ id: z.string(), name: z.string() })),
+})
+
+export const MemberSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  role: RoleSchema,
+  owner: z.boolean(),
+  revoked: z.boolean(),
+})
+
+export const MemberListSchema = z.object({
+  members: z.array(MemberSchema),
+})
+
+export const PlaylistSchema = z.looseObject({
+  id: z.string(),
+  name: z.string(),
+  videoId: z.string(),
+  intervals: z.array(z.object({ id: z.string(), start: z.number(), end: z.number() })),
+  before: z.number(),
+  after: z.number(),
+  createdAt: z.string().optional(),
+})
+
+export const PlaylistListSchema = z.object({
+  playlists: z.array(PlaylistSchema),
+})
+
+export const CorrectionSchema = z.looseObject({
+  id: z.string(),
+  rallyId: z.string(),
+  note: z.string(),
+  patch: z.unknown().optional(),
+  status: z.string(),
+  authorId: z.string().optional(),
+  authorName: z.string().optional(),
+  createdAt: z.string().optional(),
+})
+
+export const CorrectionListSchema = z.object({
+  corrections: z.array(CorrectionSchema),
+})
+
 export type Side = z.infer<typeof SideSchema>
 export type Winner = z.infer<typeof WinnerSchema>
 export type Skill = z.infer<typeof SkillSchema>
@@ -263,6 +336,13 @@ export type Suggestions = z.infer<typeof SuggestionsSchema>
 export type ReelResult = z.infer<typeof ReelSchema>
 export type StatLine = Report['stats'][number]
 export type ScoreRow = Report['rows'][number]
+export type Role = z.infer<typeof RoleSchema>
+export type Policy = z.infer<typeof PolicySchema>
+export type Session = z.infer<typeof SessionSchema>
+export type ClubSummary = z.infer<typeof ClubListSchema>['clubs'][number]
+export type Member = z.infer<typeof MemberSchema>
+export type Playlist = z.infer<typeof PlaylistSchema>
+export type Correction = z.infer<typeof CorrectionSchema>
 
 export function parseProject(data: unknown): Project {
   return ProjectSchema.parse(data)
@@ -274,4 +354,8 @@ export function parseMatchReport(data: unknown): MatchReport {
 
 export function parseHistoryList(data: unknown): HistoryList {
   return HistoryListSchema.parse(data)
+}
+
+export function parseSession(data: unknown): Session {
+  return SessionSchema.parse(data)
 }

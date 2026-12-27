@@ -1,6 +1,16 @@
 import { describe, expect, it, vi } from 'vitest'
 import { cloneSample } from './sample.ts'
-import { getHistory, getHistoryRevision, getMatchReport, getProject, getTiming, putProject } from './api.ts'
+import {
+  exportCsvUrl,
+  getHistory,
+  getHistoryRevision,
+  getMatchReport,
+  getProject,
+  getSession,
+  getTiming,
+  loginClub,
+  putProject,
+} from './api.ts'
 
 describe('project API', () => {
   it('reads the project object from GET /api/project', async () => {
@@ -70,6 +80,46 @@ describe('project API', () => {
     })
     await expect(getHistory()).resolves.toMatchObject({ revisions: [{ revision: 2 }] })
     await expect(getHistoryRevision(2)).resolves.toMatchObject({ name: 'Harbor vs Ridge' })
+    vi.unstubAllGlobals()
+  })
+
+  it('reads the club session and builds a rotation filtered CSV URL', async () => {
+    const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === '/api/session') {
+        return new Response(
+          JSON.stringify({
+            mode: 'club',
+            user: { id: 'm1', name: 'Alex', role: 'coach' },
+            club: { id: 'c1', name: 'Harbor' },
+            owner: false,
+            policy: { ballDetection: true, rallySuggestions: false, playerUpload: false, playerExport: false },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (path === '/api/login' && init?.method === 'POST') {
+        expect(JSON.parse(String(init.body))).toEqual({ clubId: 'c1', name: 'Alex', password: 'password1' })
+        return new Response(
+          JSON.stringify({
+            mode: 'club',
+            user: { id: 'm1', name: 'Alex', role: 'coach' },
+            club: { id: 'c1', name: 'Harbor' },
+            owner: false,
+            policy: { ballDetection: true, rallySuggestions: true, playerUpload: false, playerExport: false },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      return new Response('missing', { status: 404 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(getSession()).resolves.toMatchObject({ mode: 'club', user: { role: 'coach' } })
+    await expect(loginClub({ clubId: 'c1', name: 'Alex', password: 'password1' })).resolves.toMatchObject({
+      club: { name: 'Harbor' },
+    })
+    expect(exportCsvUrl({ setId: 'set-1', rotationTeam: 'away', rotation: 4 })).toBe(
+      '/api/export.csv?setId=set-1&rotationTeam=away&rotation=4',
+    )
     vi.unstubAllGlobals()
   })
 })
