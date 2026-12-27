@@ -86,9 +86,23 @@ import { CourtDiagram, pathsForSet } from './ui/CourtDiagram.tsx'
 import { HistoryPanel } from './ui/HistoryPanel.tsx'
 import { localOrRemoteStats, MatchStatsPanel } from './ui/MatchStatsPanel.tsx'
 import { SkillEditor } from './ui/SkillEditor.tsx'
+import { TrackingPanel } from './ui/TrackingPanel.tsx'
+import { ProviderPanel } from './ui/ProviderPanel.tsx'
+import { SeasonPanel } from './ui/SeasonPanel.tsx'
 
-type View = 'review' | 'court' | 'report' | 'team' | 'backup'
+type View = 'review' | 'court' | 'report' | 'team' | 'backup' | 'tracking' | 'providers' | 'season'
 type Source = 'api' | 'local'
+
+const VIEW_LABELS: Record<View, string> = {
+  review: 'Review',
+  court: 'Court',
+  report: 'Report',
+  team: 'Team',
+  backup: 'Backup',
+  tracking: 'Tracking',
+  providers: 'Providers',
+  season: 'Season',
+}
 
 const SKILLS: Skill[] = ['serve', 'reception', 'set', 'attack', 'block', 'dig']
 const OUTCOMES = ['play', 'kill', 'error', 'ace', 'dig', 'block']
@@ -303,7 +317,7 @@ export default function App() {
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (!project || !currentSet || isTypingTarget(event.target)) {
+      if (view === 'tracking' || view === 'providers' || view === 'season' || !project || !currentSet || isTypingTarget(event.target)) {
         return
       }
       if (event.key === ' ' || event.key === 'k') {
@@ -445,6 +459,8 @@ export default function App() {
   }
 
   async function expireClubSession() {
+    saveGeneration.current += 1
+    setView('review')
     clearPrivateCache()
     setProject(null)
     setUndo([])
@@ -488,6 +504,8 @@ export default function App() {
   }
 
   async function openClubProject(nextSession: Session) {
+    saveGeneration.current += 1
+    setView('review')
     setSession(nextSession)
     sessionRef.current = nextSession
     setLoginError(null)
@@ -507,6 +525,7 @@ export default function App() {
       return
     }
     const generation = saveGeneration.current
+    const saveScope = `${sessionRef.current.mode}:${sessionRef.current.club?.id ?? 'local'}`
     if (sessionRef.current.mode === 'local') {
       saveLocalProject(next)
       saveLocalTimes(timesRef.current)
@@ -522,6 +541,9 @@ export default function App() {
     }
     try {
       const saved = await putProject(stampRevision(next, revisionRef.current))
+      if (saveScope !== `${sessionRef.current.mode}:${sessionRef.current.club?.id ?? 'local'}`) {
+        return
+      }
       revisionRef.current = saved.revision
       if (saveGeneration.current !== generation) {
         setProject((current) => (current ? stampRevision(current, saved.revision) : current))
@@ -933,6 +955,12 @@ export default function App() {
     null,
     nearByRally,
   )
+  const navViews: View[] = [
+    'review', 'court', 'report', 'team', 'backup',
+    ...(source === 'api' && canEdit ? ['tracking' as View] : []),
+    ...(source === 'api' && session.mode === 'club' && canEdit ? ['providers' as View] : []),
+    ...(source === 'api' ? ['season' as View] : []),
+  ]
 
   return (
     <div className="app">
@@ -945,9 +973,9 @@ export default function App() {
           </small>
         </div>
         <nav className="nav" aria-label="Main views">
-          {(['review', 'court', 'report', 'team', 'backup'] as View[]).map((item) => (
+          {navViews.map((item) => (
             <button key={item} aria-pressed={view === item} onClick={() => setView(item)}>
-              {item === 'review' ? 'Review' : item === 'court' ? 'Court' : item === 'report' ? 'Report' : item === 'team' ? 'Team' : 'Backup'}
+              {VIEW_LABELS[item]}
             </button>
           ))}
         </nav>
@@ -983,7 +1011,7 @@ export default function App() {
         </p>
       ) : null}
 
-      <div className="toolbar">
+      {view !== 'tracking' && view !== 'providers' && view !== 'season' ? <div className="toolbar">
         <div className="row">
           <label className="field">
             Import video into a fresh set
@@ -1010,7 +1038,7 @@ export default function App() {
             ? 'Manual cuts stay available with detection off. Relink keeps the restored cuts. Space plays, arrows step frames, 1 or 2 marks the winner, Z undoes.'
             : 'Manual review is on. Insert, split and trim rallies by hand. Scoring, reports and export still work with every model off.'}
         </p>
-      </div>
+      </div> : null}
 
       {view === 'review' ? (
         <div className="workspace">
@@ -1811,9 +1839,19 @@ export default function App() {
         </section>
       ) : null}
 
+      {view === 'tracking' && source === 'api' && canEdit ? (
+        <TrackingPanel session={session} project={project} currentSet={currentSet} dirty={dirty} />
+      ) : null}
+      {view === 'providers' && source === 'api' && session.mode === 'club' && canEdit ? (
+        <ProviderPanel session={session} project={project} members={members} dirty={dirty} />
+      ) : null}
+      {view === 'season' && source === 'api' ? (
+        <SeasonPanel session={session} project={project} dirty={dirty} />
+      ) : null}
+
       <footer className="statusbar">
         <span>{status}{dirty ? ' · unsaved edits' : saveNote ? ` · ${saveNote}` : ''}</span>
-        <span>Play Space · frame step arrows · winner 1 or 2 · confirm Enter · undo Z · split S · merge M</span>
+        {view === 'tracking' || view === 'providers' || view === 'season' ? null : <span>Play Space · frame step arrows · winner 1 or 2 · confirm Enter · undo Z · split S · merge M</span>}
       </footer>
     </div>
   )

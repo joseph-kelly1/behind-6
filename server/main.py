@@ -31,6 +31,9 @@ from server.policy import (
     merge_policy,
 )
 from server.store import CHUNK, ConflictError, Store
+from server.tracking import register_tracking_routes
+from server.providers import register_provider_routes
+from server.season import register_season_routes
 from server import vision_bridge
 
 SIDES = {"home", "away"}
@@ -708,6 +711,10 @@ def create_app(store: Store | None = None) -> FastAPI:
         register_transfer_routes = None
     if register_transfer_routes is not None:
         register_transfer_routes(app, resolve_store, require_access)
+
+    register_tracking_routes(app, resolve_store, require_access)
+    register_provider_routes(app, resolve_store, require_access)
+    register_season_routes(app, resolve_store, require_access)
 
     if WEB_DIST.is_dir():
         app.mount("/", StaticFiles(directory=WEB_DIST, html=True), name="ui")
