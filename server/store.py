@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
 import threading
 from pathlib import Path
 
 from fixtures.sample import sample_project
 from server.ids import new_id
+from server.sample_id import is_old_synthetic_sample
 from server import vision_bridge
 from server.validate import validate_project
 
@@ -91,6 +93,7 @@ class Store:
             with self.connect() as conn:
                 row = conn.execute("SELECT body FROM project WHERE id = 1").fetchone()
             if row is not None:
+                self._refresh_old_sample_media(json.loads(row["body"]))
                 return
             video_id = self._create_sample_video()
             project = sample_project({"set-1": video_id, "set-2": video_id})
@@ -104,6 +107,34 @@ class Store:
                     "INSERT INTO project (id, body) VALUES (1, ?)",
                     (json.dumps(project),),
                 )
+
+    def _refresh_old_sample_media(self, project: dict) -> None:
+        """Replace unmodified old synthetic sample files. Keep IDs and project edits."""
+        video_ids = []
+        for set_obj in project.get("sets") or []:
+            video_id = set_obj.get("videoId")
+            if isinstance(video_id, str) and video_id not in video_ids:
+                video_ids.append(video_id)
+        stale_ids = []
+        for video_id in video_ids:
+            source = self.source_path(video_id)
+            if source is not None and is_old_synthetic_sample(source):
+                stale_ids.append(video_id)
+        cache_source = self.sample_dir / "source.mp4"
+        cache_stale = is_old_synthetic_sample(cache_source)
+        if not stale_ids and not cache_stale:
+            return
+        cached = vision_bridge.cached_sample(self.sample_dir)
+        for video_id in stale_ids:
+            source = self.source_path(video_id)
+            playback = self.playback_path(video_id)
+            media = self.get_media(video_id)
+            if source is None or playback is None or media is None:
+                continue
+            source.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(cached["source"], source)
+            shutil.copy2(cached["playback"], playback)
+            self._save_media(video_id, source.name, playback.name, cached["info"])
 
     def _create_sample_video(self) -> str:
         video_id = new_id("vid")

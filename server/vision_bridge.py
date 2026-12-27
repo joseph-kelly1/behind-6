@@ -10,6 +10,8 @@ from pathlib import Path
 
 import av
 
+from server.sample_id import SAMPLE_GENERATION, is_current_synthetic_sample, is_old_synthetic_sample
+
 _CACHE_LOCK = threading.Lock()
 _PROCESS_SAMPLE = tempfile.TemporaryDirectory(prefix="behind6-sample-")
 
@@ -83,6 +85,41 @@ def probe_timing(path: Path) -> dict:
     return {"duration": float(duration), "fps": float(fps), "times": times}
 
 
+def _write_sample(directory: Path) -> dict:
+    directory.mkdir(parents=True, exist_ok=True)
+    source = directory / "source.mp4"
+    playback = directory / "playback.mp4"
+    meta = directory / "info.json"
+    next_source = directory / "source.next.mp4"
+    next_playback = directory / "playback.next.mp4"
+    make_sample(next_source)
+    shutil.copy2(next_source, next_playback)
+    info = probe_timing(next_source)
+    info["generation"] = SAMPLE_GENERATION
+    next_source.replace(source)
+    next_playback.replace(playback)
+    meta.write_text(json.dumps(info))
+    return {"source": source, "playback": playback, "info": info}
+
+
+def _cache_is_current(directory: Path, source: Path, playback: Path, meta: Path) -> bool:
+    if not (source.is_file() and playback.is_file() and meta.is_file()):
+        return False
+    try:
+        info = json.loads(meta.read_text())
+    except Exception:
+        return False
+    if info.get("generation") == SAMPLE_GENERATION and is_current_synthetic_sample(source):
+        return True
+    if is_old_synthetic_sample(source):
+        return False
+    if is_current_synthetic_sample(source):
+        info["generation"] = SAMPLE_GENERATION
+        meta.write_text(json.dumps(info))
+        return True
+    return False
+
+
 def cached_sample(cache_dir: Path | None = None) -> dict:
     """Build the synthetic clip once in cache_dir, or in this process temp dir."""
     directory = Path(cache_dir) if cache_dir is not None else process_sample_dir()
@@ -90,15 +127,14 @@ def cached_sample(cache_dir: Path | None = None) -> dict:
         source = directory / "source.mp4"
         playback = directory / "playback.mp4"
         meta = directory / "info.json"
-        if source.is_file() and playback.is_file() and meta.is_file():
+        if _cache_is_current(directory, source, playback, meta):
             info = json.loads(meta.read_text())
             return {"source": source, "playback": playback, "info": info}
-        directory.mkdir(parents=True, exist_ok=True)
-        make_sample(source)
-        shutil.copy2(source, playback)
-        info = probe_timing(source)
-        meta.write_text(json.dumps(info))
-        return {"source": source, "playback": playback, "info": info}
+        if source.is_file() and not is_old_synthetic_sample(source) and not is_current_synthetic_sample(source):
+            if source.is_file() and playback.is_file() and meta.is_file():
+                info = json.loads(meta.read_text())
+                return {"source": source, "playback": playback, "info": info}
+        return _write_sample(directory)
 
 
 def copy_cached_sample(source: Path, playback: Path, cache_dir: Path | None = None) -> dict:
