@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import json
 import sys
 from fractions import Fraction
 from pathlib import Path
@@ -14,6 +16,8 @@ _STARTER = Path(__file__).resolve().parent.parent / "starter"
 if str(_STARTER) not in sys.path:
     sys.path.insert(0, str(_STARTER))
 
+from clip_maker.segmenter import detect_rallies  # noqa: E402
+from clip_maker.tracker import Detection  # noqa: E402
 from vball import court  # noqa: E402
 
 _TIME_BASE = Fraction(1, 90000)
@@ -98,6 +102,23 @@ def prepare(source, playback):
             incoming.seek(0)
             _transcode_audio(incoming, output, sound, resampler)
     return {"duration": float(duration), "fps": float(fps), "times": times}
+
+
+def suggest(source, times, duration, proposal=None):
+    """Return rally intervals in source seconds from a proposal or the local detector."""
+    source = Path(source)
+    times = [float(value) for value in times]
+    duration = float(duration)
+    if proposal is None:
+        detections = _detect_balls(source)
+        return _intervals_from_detections(detections, times, duration)
+    proposal = Path(proposal)
+    suffix = proposal.suffix.lower()
+    if suffix == ".json":
+        return _intervals_from_json(proposal, times, duration)
+    if suffix == ".csv":
+        return _intervals_from_detections(_detections_from_csv(proposal), times, duration)
+    raise ValueError("proposal must be a .json or .csv file")
 
 
 def _add_video_stream(output, width, height, fps, time_base):
@@ -292,6 +313,99 @@ def _frame_seconds(frame, origin):
     if frame.pts is None:
         return 0.0
     return float(frame.pts * frame.time_base) - origin
+
+
+def _detect_balls(source):
+    import analyze
+
+    video = cv2.VideoCapture(str(source))
+    try:
+        if not video.isOpened():
+            raise ValueError(f"could not read video {source}")
+        return list(analyze.track(video))
+    finally:
+        video.release()
+
+
+def _detections_from_csv(path):
+    detections = []
+    with Path(path).open(newline="") as stream:
+        reader = csv.DictReader(stream)
+        for index, row in enumerate(reader):
+            raw = (row.get("x_px") or row.get("x") or "").strip()
+            if not raw:
+                detections.append(None)
+                continue
+            y_raw = (row.get("y_px") or row.get("y") or "0").strip() or "0"
+            conf_raw = (row.get("confidence") or "1").strip() or "1"
+            detections.append(
+                Detection(index, float(raw), float(y_raw), float(conf_raw))
+            )
+    return detections
+
+
+def _intervals_from_json(path, times, duration):
+    data = json.loads(Path(path).read_text())
+    if isinstance(data, list):
+        items = data
+    elif isinstance(data, dict):
+        items = data.get("intervals") or data.get("clips") or data.get("rallies") or []
+    else:
+        items = []
+    intervals = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        if "start_frame" in item and "end_frame" in item and times:
+            intervals.append(
+                _frame_interval(int(item["start_frame"]), int(item["end_frame"]), times, duration)
+            )
+            continue
+        start = item.get("start", item.get("start_sec"))
+        end = item.get("end", item.get("end_sec"))
+        if start is None or end is None:
+            continue
+        intervals.append({"start": float(start), "end": float(end)})
+    return intervals
+
+
+def _intervals_from_detections(detections, times, duration):
+    if not detections:
+        return []
+    fps = _times_fps(times, duration)
+    rallies = detect_rallies(detections, fps, gap_threshold_sec=1.5, min_duration_sec=1.0)
+    intervals = []
+    for rally in rallies:
+        if times:
+            intervals.append(_frame_interval(rally.start_frame, rally.end_frame, times, duration))
+        else:
+            start = rally.start_frame / fps
+            end = (rally.end_frame + 1) / fps
+            intervals.append({"start": float(start), "end": float(min(end, duration or end))})
+    return intervals
+
+
+def _frame_interval(start_frame, end_frame, times, duration):
+    last = len(times) - 1
+    start_frame = max(0, min(int(start_frame), last))
+    end_frame = max(start_frame, min(int(end_frame), last))
+    start = times[start_frame]
+    next_index = end_frame + 1
+    if next_index < len(times):
+        end = times[next_index]
+    else:
+        end = duration if duration > start else start
+    if end < start:
+        end = start
+    return {"start": float(start), "end": float(end)}
+
+
+def _times_fps(times, duration):
+    if len(times) >= 2 and times[-1] > times[0]:
+        return (len(times) - 1) / (times[-1] - times[0])
+    if times and duration > 0:
+        return len(times) / duration
+    return 30.0
 
 
 def _average_fps(times, stream):

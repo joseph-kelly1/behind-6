@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import pytest
 
-from vision.media import calibrate, make_sample, prepare
+from vision.media import calibrate, make_sample, prepare, suggest
 
 
 CORNERS = [[100.0, 950.0], [1720.0, 950.0], [1250.0, 240.0], [570.0, 240.0]]
@@ -85,7 +85,7 @@ def _write_vfr_clip(path, pts_ms, with_audio=True):
             sound.codec_context.layout = "mono"
         for index, pts in enumerate(pts_ms):
             image = np.zeros((240, 320, 3), dtype=np.uint8)
-            image[:, :] = (20 + index * 15, 80, 180)
+            image[:, :] = (20 + (index * 15) % 200, 80, 180)
             cv2.putText(image, f"{pts}", (20, 120), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (255, 255, 255), 2)
             frame = av.VideoFrame.from_ndarray(image, format="bgr24")
             frame.pts = int(pts)
@@ -159,3 +159,53 @@ def test_prepare_preserves_vfr_times_and_audio(tmp_path):
     assert play_audio > 0
     with av.open(str(playback)) as container:
         assert container.streams.video[0].codec_context.name == "h264"
+
+
+def test_suggest_maps_csv_and_manifest_onto_vfr_times(tmp_path):
+    times = [0.0]
+    for step in ([0.04, 0.08] * 40):
+        times.append(times[-1] + step)
+    duration = times[-1] + 0.08
+    csv_path = tmp_path / "ball.csv"
+    rows = ["frame,seconds,x_px,y_px,confidence"]
+    detected = set(range(2, 28)) | set(range(56, 80))
+    for index, stamp in enumerate(times):
+        if index in detected:
+            rows.append(f"{index},{stamp},100,80,0.9")
+        else:
+            rows.append(f"{index},{stamp},,,")
+    csv_path.write_text("\n".join(rows) + "\n")
+    from_csv = suggest(tmp_path / "unused.mp4", times, duration, csv_path)
+    assert from_csv == [
+        {"start": times[2], "end": times[28]},
+        {"start": times[56], "end": times[80]},
+    ]
+
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(
+        '[{"start_frame": 2, "end_frame": 27, "start_sec": 0.0, "end_sec": 9.0},'
+        ' {"start_frame": 56, "end_frame": 80, "start_sec": 0.0, "end_sec": 9.0}]'
+    )
+    from_manifest = suggest(tmp_path / "unused.mp4", times, duration, manifest)
+    assert from_manifest == [
+        {"start": times[2], "end": times[28]},
+        {"start": times[56], "end": duration},
+    ]
+
+    seconds_json = tmp_path / "proposal.json"
+    seconds_json.write_text('{"intervals": [{"start": 2.0, "end": 6.0}, {"start": 8.0, "end": 12.0}]}')
+    from_seconds = suggest(tmp_path / "unused.mp4", times, duration, seconds_json)
+    assert from_seconds[0]["start"] == 2.0
+    assert from_seconds[1]["end"] == 12.0
+
+
+def test_suggest_runs_local_detector(tmp_path):
+    source = tmp_path / "short.mp4"
+    playback = tmp_path / "short-play.mp4"
+    _write_vfr_clip(source, [i * 40 for i in range(40)], with_audio=False)
+    info = prepare(source, playback)
+    intervals = suggest(source, info["times"], info["duration"], None)
+    assert isinstance(intervals, list)
+    for item in intervals:
+        assert item["end"] >= item["start"]
+        assert 0.0 <= item["start"] <= info["duration"] + 0.05
