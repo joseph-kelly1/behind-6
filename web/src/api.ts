@@ -58,7 +58,7 @@ async function readBody(response: Response): Promise<unknown> {
   }
 }
 
-async function request(path: string, init?: RequestInit): Promise<unknown> {
+export async function request(path: string, init?: RequestInit): Promise<unknown> {
   const response = await fetch(path, { credentials: 'same-origin', ...init })
   const body = await readBody(response)
   if (!response.ok) {
