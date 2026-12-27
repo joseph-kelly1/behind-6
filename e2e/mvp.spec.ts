@@ -347,6 +347,45 @@ test('05 select a path, move a linked dig, map court corners', async ({ page, re
   expect(farMapped.y).toBeCloseTo(18, 1)
 })
 
+test('05 pointer overlap lists matching plays and seeks the chosen rally', async ({ page, request }) => {
+  const project = await getProject(request)
+  const set = project.sets[0]!
+  const rally = set.rallies.find((item) => item.id === 'r2')
+  const attack = rally?.contacts.find((contact) => contact.id === 'c8')
+  expect(rally, 'sample needs rally 2').toBeTruthy()
+  expect(attack?.origin, 'sample needs rally 2 attack c8').toBeTruthy()
+
+  await openView(page, 'Court')
+  await page.getByLabel('Path skill').selectOption('attack')
+  const court = page.getByRole('group', { name: 'Volleyball court with editable paths' })
+  const box = await court.boundingBox()
+  expect(box).toBeTruthy()
+
+  const origin = attack!.origin!
+  const end = rally!.contacts.find((contact) => contact.id === attack!.nextId)?.origin ?? attack!.end
+  expect(end).toBeTruthy()
+  const startSvg = { x: 70 + (origin.y / 18) * 540, y: 55 + (origin.x / 9) * 270 }
+  const endSvg = { x: 70 + (end!.y / 18) * 540, y: 55 + (end!.x / 9) * 270 }
+  const mid = { x: (startSvg.x + endSvg.x) / 2, y: (startSvg.y + endSvg.y) / 2 }
+  await court.click({
+    position: {
+      x: (mid.x / 680) * box!.width,
+      y: (mid.y / 380) * box!.height,
+    },
+  })
+
+  const chooser = page.getByRole('list', { name: 'Matching plays' })
+  await expect(chooser).toBeVisible()
+  await expect(chooser.getByRole('button', { name: /Rally 2 · 10.40s · attack/ })).toBeVisible()
+  await expect(chooser.getByRole('button', { name: /Rally 9 · 51.50s · attack/ })).toBeVisible()
+  await chooser.getByRole('button', { name: /Rally 2 · 10.40s · attack/ }).click()
+
+  await expect(page.getByRole('button', { name: 'Review' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.inspector')).toContainText('10.40s · attack')
+  await waitForVideo(page)
+  await expect.poll(async () => Math.abs((await videoState(page)).currentTime - rally!.start)).toBeLessThan(0.25)
+})
+
 test('06 verified stats ignore a lone serve and update after a kill correction', async ({ page, request }) => {
   const live = await getProject(request)
   await openView(page, 'Report')

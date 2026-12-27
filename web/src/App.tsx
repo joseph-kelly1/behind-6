@@ -776,6 +776,10 @@ export default function App() {
             homeName={project.home.name}
             awayName={project.away.name}
             edit={editCourt}
+            describePath={(path) => {
+              const rallyIndex = currentSet.rallies.findIndex((item) => item.id === path.rallyId) + 1
+              return `Rally ${rallyIndex} · ${path.contact.time.toFixed(2)}s · ${path.contact.skill} · ${path.contact.outcome} · ${playerLabel(project, path.contact.team, path.contact.playerId)}`
+            }}
             onSelect={(nextRally, nextContact) => {
               const rally = currentSet.rallies.find((item) => item.id === nextRally)
               if (rally) {

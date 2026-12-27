@@ -265,6 +265,10 @@ label.field {
   padding: 16px;
 }
 
+.court-wrap { display: grid; gap: 10px; }
+
+.overlap-list { margin-top: 4px; }
+
 .court-svg {
   width: 100%;
   display: block;
