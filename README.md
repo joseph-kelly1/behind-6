@@ -31,7 +31,7 @@ During UI work, the Vite dev server can proxy `/api` to port 8000:
 (cd web && npm ci && npm run dev)
 ```
 
-Match data lives in `data/`. Delete that folder to reseed the sample. Relink film by importing a new file and saving the new video id on the set. Keep team footage and analysis output out of public commits.
+Match data lives in `data/` by default. To try the sample again, start the server with a new `BEHIND6_DATA` folder. Keep the original folder and backups private. See the [installation and upgrade guide](docs/INSTALL.md) for an isolated trial, offline startup and rollback.
 
 ## Checks
 
