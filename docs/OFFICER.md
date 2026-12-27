@@ -22,7 +22,9 @@ Match data lives in `data/` unless `BEHIND6_DATA` points at another folder. Keep
 
 Until an owner completes setup, the server stays in local mode. There is no signup. The caller has every right, including export, backup and restore.
 
-Protected club mode starts after `POST /api/club/setup`. Each club then has its own isolated store. A session is bound to one club. A member of one club cannot read another club's film, reports, project or backups.
+Protected club mode starts after `POST /api/club/setup` with `{ clubName, name, password }`. The password must be at least 8 characters. The browser then keeps an HttpOnly cookie named `behind6_session`. Each club has its own isolated store under the data folder. A session is bound to one club. A member of one club cannot read another club's film, reports, project or backups.
+
+`POST /api/login` takes `{ clubId, name, password }`. `POST /api/logout` clears the session. `GET /api/clubs` lists club names for the login screen.
 
 `GET /api/session` reports the current mode, user, club, owner flag and policy.
 
