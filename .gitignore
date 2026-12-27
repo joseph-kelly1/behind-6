@@ -23,6 +23,11 @@ manifest.json
 *.sqlite*
 *.db
 
+# Built UI and local packages
+/web/dist/
+/web/node_modules/
+/node_modules/
+
 # Local development
 .venv/
 __pycache__/
@@ -30,3 +35,4 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .DS_Store
+.python-version

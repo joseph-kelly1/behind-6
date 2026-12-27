@@ -1,0 +1,10 @@
+[project]
+name = "behind-6"
+version = "0.1.0"
+description = "Local volleyball film and statistics for indoor teams"
+requires-python = ">=3.13"
+readme = "README.md"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["scoring", "server"]

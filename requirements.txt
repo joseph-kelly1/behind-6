@@ -1,0 +1,6 @@
+-r starter/requirements.txt
+fastapi
+uvicorn
+httpx
+python-multipart
+av
