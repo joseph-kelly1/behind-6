@@ -1799,7 +1799,7 @@ export default function App() {
           )}
           <button disabled={!canEdit} onClick={() => { commit(cloneSample()); setSetId('set-1'); setStatus('Sample reloaded') }}>Reload local sample</button>
           <button onClick={() => void refreshHistory()}>Load edit history</button>
-          {inspecting ? <p className="hint">Inspecting revision {inspecting}. Restore writes a new revision and keeps the old ones.</p> : null}
+          {inspecting !== null ? <p className="hint">Inspecting revision {inspecting}. Restore writes a new revision and keeps the old ones.</p> : null}
           <HistoryPanel
             revisions={historyRows}
             available={historyAvailable}

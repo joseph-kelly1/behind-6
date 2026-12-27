@@ -83,6 +83,43 @@ describe('project API', () => {
     vi.unstubAllGlobals()
   })
 
+  it('reads remapped history snapshots at revision 0 and negative revisions', async () => {
+    const sample = cloneSample()
+    const fetchMock = vi.fn(async (path: string) => {
+      if (path === '/api/history') {
+        return new Response(
+          JSON.stringify({
+            revisions: [
+              { revision: 0, createdAt: '2026-12-27T02:00:00Z', summary: 'Imported zero' },
+              { revision: -1, createdAt: '2026-12-27T01:00:00Z', summary: 'Imported negative' },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (path === '/api/history/0') {
+        return new Response(JSON.stringify({ ...sample, name: 'Imported revision zero', revision: 0 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (path === '/api/history/-1') {
+        return new Response(JSON.stringify({ ...sample, name: 'Imported revision minus one', revision: -1 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('missing', { status: 404 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(getHistory()).resolves.toMatchObject({
+      revisions: [{ revision: 0 }, { revision: -1 }],
+    })
+    await expect(getHistoryRevision(0)).resolves.toMatchObject({ name: 'Imported revision zero', revision: 0 })
+    await expect(getHistoryRevision(-1)).resolves.toMatchObject({ name: 'Imported revision minus one', revision: -1 })
+    vi.unstubAllGlobals()
+  })
+
   it('reads the club session and builds a rotation filtered CSV URL', async () => {
     const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
       if (path === '/api/session') {

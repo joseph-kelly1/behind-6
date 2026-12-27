@@ -241,12 +241,76 @@ describe('Behind 6 app', () => {
     expect(await screen.findByText(/Loaded Harbor Club film/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /Rally 1 ·/ }))
     expect(screen.getByRole('button', { name: 'Harbor won' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Confirm point' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /^Confirm point$/ })).toBeDisabled()
     await user.keyboard('2')
     expect(screen.getByRole('button', { name: /Rally 1 · 2.0s · home · confirmed/ })).toBeInTheDocument()
     await user.click(within(screen.getByRole('navigation', { name: 'Main views' })).getByRole('button', { name: 'Report' }))
     expect(screen.getByRole('button', { name: 'Download CSV report' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Download player reel' })).toBeDisabled()
+  })
+
+  it('shows the inspecting hint for remapped revision 0 and keeps negative revisions', async () => {
+    const project = sampleWithVideo(4)
+    const zero = { ...cloneSample(), name: 'Imported revision zero', revision: 0 }
+    const negative = { ...cloneSample(), name: 'Imported revision minus one', revision: -1 }
+    const puts: Array<{ revision: number; name: string }> = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path: string, init?: RequestInit) => {
+        if (path === '/api/session') {
+          return json({
+            mode: 'local',
+            user: null,
+            club: null,
+            owner: true,
+            policy: { ballDetection: true, rallySuggestions: true, playerUpload: true, playerExport: true },
+          })
+        }
+        if (path === '/api/project' && (!init || init.method === 'GET' || !init.method)) {
+          return json(project)
+        }
+        if (path === '/api/project' && init?.method === 'PUT') {
+          const body = JSON.parse(String(init.body)) as Project
+          puts.push({ revision: body.revision, name: body.name })
+          project.revision = body.revision + 1
+          project.name = body.name
+          return json({ ...body, revision: project.revision })
+        }
+        if (path === '/api/history') {
+          return json({
+            revisions: [
+              { revision: 4, createdAt: '2026-12-27T03:00:00Z', summary: 'Current save' },
+              { revision: 0, createdAt: '2026-12-27T02:00:00Z', summary: 'Imported zero' },
+              { revision: -1, createdAt: '2026-12-27T01:00:00Z', summary: 'Imported negative' },
+            ],
+          })
+        }
+        if (path === '/api/history/0') return json(zero)
+        if (path === '/api/history/-1') return json(negative)
+        if (path.endsWith('/timing')) return json({ times: [0], duration: 60, fps: 30 })
+        if (path.startsWith('/api/match-report')) return json({ sets: [], stats: null })
+        if (path.startsWith('/api/report')) return json({ rows: [], homeScore: 0, awayScore: 0, stats: [] })
+        return json({}, 404)
+      }),
+    )
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByText(/server project/)
+    await user.click(within(screen.getByRole('navigation', { name: 'Main views' })).getByRole('button', { name: 'Backup' }))
+    await user.click(screen.getByRole('button', { name: 'Load edit history' }))
+    expect(await screen.findByRole('heading', { name: 'Edit history' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Revision 0 · Imported zero/ }))
+    expect(await screen.findByText('Inspecting revision 0. Restore writes a new revision and keeps the old ones.')).toBeInTheDocument()
+    expect(screen.getByText(/Inspecting revision 0: Imported revision zero/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Revision -1 · Imported negative/ }))
+    expect(await screen.findByText('Inspecting revision -1. Restore writes a new revision and keeps the old ones.')).toBeInTheDocument()
+
+    const restoreButtons = screen.getAllByRole('button', { name: 'Restore' })
+    await user.click(restoreButtons[1]!)
+    await waitFor(() => expect(puts.at(-1)?.name).toBe('Imported revision zero'))
+    expect(puts.at(-1)?.revision).toBe(4)
   })
 
   it('scopes report matches to the current set', async () => {
