@@ -121,6 +121,184 @@ def suggest(source, times, duration, proposal=None):
     raise ValueError("proposal must be a .json or .csv file")
 
 
+def render(source, output, intervals, before, after):
+    """Cut padded rally windows into one chronological reel with original audio."""
+    source = Path(source)
+    output = Path(output)
+    if not source.is_file():
+        raise FileNotFoundError(source)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    times, duration, fps, width, height, has_audio = _probe_video(source)
+    clips = _merge_render_clips(intervals, duration, float(before), float(after))
+    if not clips:
+        raise ValueError("no intervals to render")
+    kept_frames = 0
+    output_cursor = 0.0
+    for clip in clips:
+        clip["outputStart"] = output_cursor
+        clip["outputEnd"] = output_cursor + (clip["end"] - clip["start"])
+        output_cursor = clip["outputEnd"]
+    with av.open(str(source)) as incoming, av.open(
+        str(output), mode="w", options={"movflags": "+faststart"}
+    ) as container:
+        video = _add_video_stream(container, width, height, fps, _TIME_BASE)
+        sound = _add_audio_stream(container, 48000, "stereo") if has_audio else None
+        frame_index = 0
+        for frame in incoming.decode(video=0):
+            stamp = times[frame_index] if frame_index < len(times) else _frame_seconds(frame, 0.0)
+            frame_index += 1
+            clip = _clip_for_time(clips, stamp, duration)
+            if clip is None:
+                continue
+            image = frame.to_ndarray(format="bgr24")
+            if image.shape[1] != width or image.shape[0] != height:
+                image = cv2.resize(image, (width, height))
+            encoded = av.VideoFrame.from_ndarray(image, format="bgr24")
+            out_time = clip["outputStart"] + max(0.0, stamp - clip["start"])
+            encoded.pts = int(round(out_time / float(_TIME_BASE)))
+            encoded.time_base = _TIME_BASE
+            for packet in video.encode(encoded):
+                container.mux(packet)
+            kept_frames += 1
+        for packet in video.encode():
+            container.mux(packet)
+        if has_audio:
+            incoming.seek(0)
+            _render_audio(incoming, container, sound, clips, duration)
+    if kept_frames == 0:
+        raise ValueError("rendered reel has no frames")
+    rally_ids = []
+    for clip in clips:
+        for rally_id in clip["rallyIds"]:
+            if rally_id not in rally_ids:
+                rally_ids.append(rally_id)
+    return {
+        "before": float(before),
+        "after": float(after),
+        "duration": float(output_cursor),
+        "frames": kept_frames,
+        "clips": [
+            {
+                "start": clip["start"],
+                "end": clip["end"],
+                "outputStart": clip["outputStart"],
+                "outputEnd": clip["outputEnd"],
+                "rallyIds": list(clip["rallyIds"]),
+            }
+            for clip in clips
+        ],
+        "rallyIds": rally_ids,
+    }
+
+
+def _merge_render_clips(intervals, duration, before, after):
+    unique = []
+    seen = {}
+    for item in intervals or []:
+        rally_id = item.get("id")
+        start = float(item["start"])
+        end = float(item["end"])
+        if end < start:
+            start, end = end, start
+        key = rally_id if rally_id is not None else f"anon-{len(unique)}"
+        if key in seen:
+            current = seen[key]
+            current["start"] = min(current["start"], start)
+            current["end"] = max(current["end"], end)
+            continue
+        row = {"id": rally_id, "start": start, "end": end}
+        seen[key] = row
+        unique.append(row)
+    windows = []
+    for row in unique:
+        start = max(0.0, row["start"] - before)
+        end = min(duration, row["end"] + after) if duration else row["end"] + after
+        if end <= start:
+            continue
+        windows.append({"start": start, "end": end, "rallyIds": [row["id"]] if row["id"] is not None else []})
+    windows.sort(key=lambda item: (item["start"], item["end"]))
+    merged = []
+    for window in windows:
+        if merged and window["start"] <= merged[-1]["end"]:
+            merged[-1]["end"] = max(merged[-1]["end"], window["end"])
+            for rally_id in window["rallyIds"]:
+                if rally_id not in merged[-1]["rallyIds"]:
+                    merged[-1]["rallyIds"].append(rally_id)
+        else:
+            merged.append(
+                {
+                    "start": window["start"],
+                    "end": window["end"],
+                    "rallyIds": list(window["rallyIds"]),
+                }
+            )
+    return merged
+
+
+def _clip_for_time(clips, stamp, duration):
+    for clip in clips:
+        if clip["start"] <= stamp < clip["end"]:
+            return clip
+        if stamp >= clip["end"] and clip["end"] >= duration - 1e-6 and stamp <= duration + 1e-6:
+            return clip
+    return None
+
+
+def _render_audio(incoming, output, sound, clips, duration):
+    resampler = av.AudioResampler(format="fltp", layout="stereo", rate=48000)
+    next_pts = 0
+    origin = _stream_origin(incoming.streams.audio[0]) if incoming.streams.audio else 0.0
+    for frame in incoming.decode(audio=0):
+        converted = resampler.resample(frame)
+        frames = converted if isinstance(converted, list) else [converted]
+        stamp = _frame_seconds(frame, origin)
+        for item in frames:
+            if item is None:
+                continue
+            kept = _slice_audio_frame(item, stamp, clips, duration)
+            if kept is None:
+                continue
+            kept.pts = next_pts
+            kept.time_base = Fraction(1, kept.sample_rate)
+            next_pts += kept.samples
+            for packet in sound.encode(kept):
+                output.mux(packet)
+    flushed = resampler.resample(None)
+    frames = flushed if isinstance(flushed, list) else [flushed]
+    for item in frames:
+        if item is None:
+            continue
+        item.pts = next_pts
+        item.time_base = Fraction(1, item.sample_rate)
+        next_pts += item.samples
+        for packet in sound.encode(item):
+            output.mux(packet)
+    for packet in sound.encode():
+        output.mux(packet)
+
+
+def _slice_audio_frame(frame, stamp, clips, duration):
+    rate = frame.sample_rate
+    samples = frame.to_ndarray()
+    count = frame.samples
+    keep = np.zeros(count, dtype=bool)
+    for index in range(count):
+        sample_time = stamp + index / rate
+        if _clip_for_time(clips, sample_time, duration) is not None:
+            keep[index] = True
+    if not np.any(keep):
+        return None
+    if np.all(keep):
+        return frame
+    sliced = samples[:, keep] if samples.ndim == 2 else samples[keep]
+    sliced = np.ascontiguousarray(sliced)
+    layout = frame.layout.name
+    fmt = frame.format.name
+    rebuilt = av.AudioFrame.from_ndarray(sliced, format=fmt, layout=layout)
+    rebuilt.sample_rate = rate
+    return rebuilt
+
+
 def _add_video_stream(output, width, height, fps, time_base):
     stream = output.add_stream("libx264", rate=max(1, int(round(fps)) or 30))
     stream.codec_context.width = int(width)

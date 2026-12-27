@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import pytest
 
-from vision.media import calibrate, make_sample, prepare, suggest
+from vision.media import calibrate, make_sample, prepare, render, suggest
 
 
 CORNERS = [[100.0, 950.0], [1720.0, 950.0], [1250.0, 240.0], [570.0, 240.0]]
@@ -209,3 +209,85 @@ def test_suggest_runs_local_detector(tmp_path):
     for item in intervals:
         assert item["end"] >= item["start"]
         assert 0.0 <= item["start"] <= info["duration"] + 0.05
+
+
+def _write_color_clip(path, seconds=6.0, fps=25, with_audio=True):
+    path = Path(path)
+    frames = int(seconds * fps)
+    with av.open(str(path), mode="w") as output:
+        video = output.add_stream("libx264", rate=fps)
+        video.codec_context.width = 320
+        video.codec_context.height = 240
+        video.codec_context.pix_fmt = "yuv420p"
+        video.codec_context.time_base = Fraction(1, fps)
+        video.time_base = Fraction(1, fps)
+        sound = None
+        if with_audio:
+            sound = output.add_stream("aac", rate=16000)
+            sound.codec_context.layout = "mono"
+        for index in range(frames):
+            image = np.zeros((240, 320, 3), dtype=np.uint8)
+            image[:, :] = (index * 3 % 256, 40, 200 - (index % 50))
+            cv2.putText(image, f"{index}", (20, 120), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (255, 255, 255), 2)
+            frame = av.VideoFrame.from_ndarray(image, format="bgr24")
+            frame.pts = index
+            for packet in video.encode(frame):
+                output.mux(packet)
+        for packet in video.encode():
+            output.mux(packet)
+        if sound is not None:
+            total = int(seconds * 16000)
+            samples = (0.2 * np.sin(2 * np.pi * 330 * np.arange(total) / 16000)).astype(np.float32)
+            hop = 1024
+            pts = 0
+            for start in range(0, total, hop):
+                chunk = samples[start : start + hop]
+                if len(chunk) < hop:
+                    chunk = np.pad(chunk, (0, hop - len(chunk)))
+                frame = av.AudioFrame.from_ndarray(chunk.reshape(1, -1), format="flt", layout="mono")
+                frame.sample_rate = 16000
+                frame.pts = pts
+                pts += hop
+                for packet in sound.encode(frame):
+                    output.mux(packet)
+            for packet in sound.encode():
+                output.mux(packet)
+    return path
+
+
+def test_render_merges_overlaps_dedupes_ids_and_keeps_audio(tmp_path):
+    source = _write_color_clip(tmp_path / "source.mp4", seconds=6.0, fps=25, with_audio=True)
+    output = tmp_path / "reel.mp4"
+    manifest = render(
+        source,
+        output,
+        [
+            {"id": "r1", "start": 1.0, "end": 2.0},
+            {"id": "r1", "start": 1.2, "end": 2.2},
+            {"id": "r2", "start": 2.1, "end": 3.0},
+            {"id": "r3", "start": 4.5, "end": 5.2},
+        ],
+        before=0.2,
+        after=0.2,
+    )
+    frames, times, audio_samples = _decode_video(output)
+    assert output.is_file()
+    assert len(frames) > 10
+    assert audio_samples > 1000
+    assert times[0] == pytest.approx(0.0, abs=0.05)
+    assert manifest["rallyIds"] == ["r1", "r2", "r3"]
+    assert len(manifest["clips"]) == 2
+    assert manifest["clips"][0]["rallyIds"] == ["r1", "r2"]
+    assert manifest["clips"][1]["rallyIds"] == ["r3"]
+    assert manifest["clips"][0]["start"] == pytest.approx(0.8, abs=1e-6)
+    assert manifest["clips"][0]["end"] == pytest.approx(3.2, abs=1e-6)
+    assert manifest["clips"][1]["outputStart"] == pytest.approx(manifest["clips"][0]["outputEnd"], abs=1e-6)
+    first_mean = float(frames[0].mean())
+    last_mean = float(frames[-1].mean())
+    assert abs(first_mean - last_mean) > 1.0
+    source_frames, source_times, _ = _decode_video(source)
+    early = source_frames[min(range(len(source_times)), key=lambda i: abs(source_times[i] - 0.84))]
+    late = source_frames[min(range(len(source_times)), key=lambda i: abs(source_times[i] - 5.36))]
+    assert np.mean(np.abs(frames[0].astype(np.int16) - early.astype(np.int16))) < 12
+    assert np.mean(np.abs(frames[-1].astype(np.int16) - late.astype(np.int16))) < 18
+    assert times[-1] > times[0]
