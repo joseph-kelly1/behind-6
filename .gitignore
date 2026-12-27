@@ -1,0 +1,32 @@
+# Local settings and credentials
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Club data and analysis output
+/data/
+/recordings/
+/exports/
+/starter/first-set/
+*.mp4
+*.MP4
+*.mov
+*.MOV
+*.avi
+*.mkv
+*.webm
+*.m4v
+*.csv
+manifest.json
+*.sqlite*
+*.db
+
+# Local development
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.DS_Store
