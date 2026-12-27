@@ -1,0 +1,3 @@
+# Vision uses the starter stack plus PyAV for timestamp-accurate media I/O.
+-r ../starter/requirements.txt
+av==19.1.0
