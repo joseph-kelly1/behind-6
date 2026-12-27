@@ -224,6 +224,32 @@ input, textarea, select {
   gap: 6px;
 }
 
+.rally-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px;
+  align-items: center;
+}
+
+.rally-row input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+}
+
+.bulk-review {
+  margin: 10px 0 12px;
+}
+
+.skipped-list {
+  margin: 0;
+  padding: 8px;
+  border-radius: 8px;
+}
+
+.skipped-list p {
+  margin: 4px 0 0;
+}
+
 .set-list button, .rally-list button, .event-list button {
   text-align: left;
   width: 100%;

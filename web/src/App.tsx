@@ -33,12 +33,21 @@ import {
 } from './domain/project.ts'
 import { scoreSet } from './domain/score.ts'
 import { formatHitting, hittingPercentage, teamPointsConceded, verifiedStats } from './domain/stats.ts'
+import {
+  confirmSelected,
+  correctSelected,
+  unconfirmSelected,
+  visibleRallies,
+  type ReviewFilter,
+  type SkipReason,
+} from './domain/bulkReview.ts'
 import { applySuggestions, insertRally, mergeWithNext, rallyAtTime, splitRally, trimRally } from './domain/timeline.ts'
 import { clampTime, stepTime } from './domain/video.ts'
 import { newId } from './ids.ts'
 import { downloadText, exportProjectJson, loadLocalProject, loadLocalTimes, restoreProjectJson, saveLocalProject, saveLocalTimes, stampRevision } from './persist.ts'
 import { cloneSample } from './sample.ts'
 import type { HistoryRevision, MatchReport, MatchSet, Project, Rally, Report, Side, Skill } from './schema.ts'
+import { BulkReviewPanel } from './ui/BulkReviewPanel.tsx'
 import { CourtDiagram, pathsForSet } from './ui/CourtDiagram.tsx'
 import { HistoryPanel } from './ui/HistoryPanel.tsx'
 import { localOrRemoteStats, MatchStatsPanel } from './ui/MatchStatsPanel.tsx'
@@ -94,6 +103,9 @@ export default function App() {
   const [inspecting, setInspecting] = useState<number | null>(null)
   const [reelLinks, setReelLinks] = useState<{ url: string; manifestUrl: string } | null>(null)
   const [modelsOn, setModelsOn] = useState(true)
+  const [reviewFilter, setReviewFilter] = useState<ReviewFilter>('all')
+  const [selectedRallyIds, setSelectedRallyIds] = useState<string[]>([])
+  const [batchSkipped, setBatchSkipped] = useState<SkipReason[]>([])
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const saveTimer = useRef<number | null>(null)
   const projectRef = useRef<Project | null>(null)
@@ -281,6 +293,7 @@ export default function App() {
     () => (project && currentSet ? matchingRallies(project, { ...criteria, setId: currentSet.id }) : []),
     [project, currentSet, criteria],
   )
+  const shownRallies = currentSet ? visibleRallies(currentSet, reviewFilter) : []
 
   useEffect(() => {
     setReelLinks(null)
@@ -442,6 +455,29 @@ export default function App() {
   function confirmRally() {
     if (!currentSet || !currentRally || !currentRally.winner) return
     mutateSet(updateRally(currentSet, currentRally.id, { confirmed: true }))
+  }
+
+  function toggleRallySelected(rallyId: string, checked: boolean) {
+    setSelectedRallyIds((current) => {
+      if (checked) {
+        return current.includes(rallyId) ? current : [...current, rallyId]
+      }
+      return current.filter((id) => id !== rallyId)
+    })
+  }
+
+  function applyBatch(result: { set: MatchSet; changed: string[]; skipped: SkipReason[] }) {
+    setBatchSkipped(result.skipped)
+    if (result.changed.length === 0) {
+      setStatus(result.skipped[0]?.reason ?? 'No rallies changed.')
+      return
+    }
+    mutateSet(result.set)
+    setStatus(
+      result.skipped.length > 0
+        ? `Updated ${result.changed.length} rallies. ${result.skipped.length} skipped.`
+        : `Updated ${result.changed.length} rallies.`,
+    )
   }
 
   async function attachFilm(file: File, mode: 'fresh' | 'relink') {
@@ -710,7 +746,7 @@ export default function App() {
             <strong>Sets</strong>
             <div className="set-list">
               {project.sets.map((set) => (
-                <button key={set.id} aria-current={set.id === currentSet.id} onClick={() => { setSetId(set.id); setRallyId(null); setPlayhead(0) }}>
+                <button key={set.id} aria-current={set.id === currentSet.id} onClick={() => { setSetId(set.id); setRallyId(null); setPlayhead(0); setSelectedRallyIds([]); setBatchSkipped([]) }}>
                   {set.name} · {set.near === 'home' ? project.home.name : project.away.name} near
                 </button>
               ))}
@@ -741,12 +777,41 @@ export default function App() {
                 {scored.conflicts.map((item) => <p key={item}>{item}</p>)}
               </div>
             ) : null}
+            <BulkReviewPanel
+              filter={reviewFilter}
+              selectedCount={selectedRallyIds.length}
+              visibleCount={shownRallies.length}
+              skipped={batchSkipped}
+              canEdit
+              homeName={project.home.name}
+              awayName={project.away.name}
+              onFilter={(next) => {
+                setReviewFilter(next)
+                setBatchSkipped([])
+              }}
+              onSelectVisible={() => setSelectedRallyIds(shownRallies.map((rally) => rally.id))}
+              onClear={() => setSelectedRallyIds([])}
+              onConfirm={() => applyBatch(confirmSelected(currentSet, selectedRallyIds))}
+              onUnconfirm={() => applyBatch(unconfirmSelected(currentSet, selectedRallyIds))}
+              onCorrect={(winner) => applyBatch(correctSelected(currentSet, selectedRallyIds, winner))}
+            />
             <div className="rally-list">
-              {currentSet.rallies.map((rally, index) => (
-                <button key={rally.id} aria-current={rally.id === currentRally?.id} onClick={() => selectRally(rally)}>
-                  Rally {index + 1} · {rally.start.toFixed(1)}s · {rally.winner === 'replay' ? 'let' : (rally.winner ?? 'open')}{rally.confirmed ? ' · confirmed' : ''}
-                </button>
-              ))}
+              {shownRallies.map((rally) => {
+                const index = currentSet.rallies.findIndex((item) => item.id === rally.id)
+                return (
+                  <div className="rally-row" key={rally.id}>
+                    <input
+                      type="checkbox"
+                      aria-label={`Select rally ${index + 1}`}
+                      checked={selectedRallyIds.includes(rally.id)}
+                      onChange={(event) => toggleRallySelected(rally.id, event.target.checked)}
+                    />
+                    <button aria-current={rally.id === currentRally?.id} onClick={() => selectRally(rally)}>
+                      Rally {index + 1} · {rally.start.toFixed(1)}s · {rally.winner === 'replay' ? 'let' : (rally.winner ?? 'open')}{rally.confirmed ? ' · confirmed' : ''}
+                    </button>
+                  </div>
+                )
+              })}
             </div>
           </aside>
 
@@ -817,6 +882,7 @@ export default function App() {
                   <button onClick={() => markWinner('replay')}>Replay</button>
                 </div>
                 <button className="primary" onClick={confirmRally} disabled={!currentRally.winner}>Confirm point</button>
+                <button onClick={() => applyBatch(unconfirmSelected(currentSet, [currentRally.id]))} disabled={!currentRally.confirmed}>Unconfirm point</button>
                 <label className="field">Point cause
                   <select
                     aria-label="Point cause"

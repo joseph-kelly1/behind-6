@@ -131,6 +131,42 @@ describe('Behind 6 app', () => {
     expect(screen.getAllByText(/on court/).length).toBeGreaterThan(0)
   })
 
+  it('batch reviews selected rallies, skips invalid confirms and undoes the change', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('offline'))))
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Behind 6' })
+    expect(screen.getByLabelText('Review filter')).toHaveValue('all')
+    expect(screen.getAllByRole('button', { name: /Rally \d+ ·/ })).toHaveLength(10)
+
+    await user.click(screen.getByLabelText('Select rally 1'))
+    await user.click(screen.getByRole('button', { name: 'Unconfirm selected' }))
+    expect(screen.getByRole('button', { name: /Rally 1 · 2.0s · home$/ })).toBeInTheDocument()
+    expect(screen.getByText(/Harbor rotation/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Confirm selected' }))
+    expect(screen.getByRole('button', { name: /Rally 1 · 2.0s · home · confirmed/ })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Insert rally' }))
+    const openRally = await screen.findByRole('button', { name: /open/ })
+    const openIndex = openRally.textContent?.match(/Rally (\d+)/)?.[1]
+    expect(openIndex).toBeTruthy()
+    await user.click(screen.getByLabelText(`Select rally ${openIndex}`))
+    await user.click(screen.getByRole('button', { name: 'Confirm selected' }))
+    expect(screen.getByText('Skipped records')).toBeInTheDocument()
+    expect(screen.getByText(/Confirm needs an explicit winner/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Correct to Ridge' }))
+    expect(screen.getByRole('button', { name: new RegExp(`Rally ${openIndex} · .* · away`) })).toBeInTheDocument()
+
+    await user.keyboard('z')
+    expect(screen.getByRole('button', { name: new RegExp(`Rally ${openIndex} · .* · open`) })).toBeInTheDocument()
+
+    await user.selectOptions(screen.getByLabelText('Review filter'), 'needs-review')
+    expect(screen.getByRole('button', { name: new RegExp(`Rally ${openIndex} ·`) })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Rally 2 ·/ })).not.toBeInTheDocument()
+  })
+
   it('scopes report matches to the current set', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('offline'))))
     const user = userEvent.setup()
