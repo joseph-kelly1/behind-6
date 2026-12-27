@@ -73,7 +73,11 @@ Web unit tests:
 (cd web && npm ci && npm test)
 ```
 
-The [browser checks](e2e/README.md) and [club handoff checks](e2e/club-README.md) run against temporary data folders. Run each suite separately.
+Run each browser suite separately. Each one starts a local server with a temporary data folder.
+
+* The [match checks](e2e/README.md) cover film, scoring and reports.
+* The [club handoff checks](e2e/club-README.md) cover access, ownership transfer and backup restore.
+* The [release checks](e2e/release-README.md) cover tracking, simulated charges and a season transfer between clubs.
 
 ## Try the video starter
 
