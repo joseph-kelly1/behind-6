@@ -79,7 +79,7 @@ On success the server returns the restored project with `revision` incremented b
 
 Restore reads the ZIP by member name. It rejects path traversal, unexpected files, checksum mismatches, missing project data and damaged archives. A rejected restore does not overwrite the current project.
 
-Restore replaces that club's project events, history and, when the archive includes media, film files. Membership, roles, ownership and policy stay as they were.
+Restore replaces that club's project events and, when the archive includes media, film files. Membership, roles, ownership and policy stay as they were. Earlier history on the destination club stays in place with its original edit times and revision numbers. Imported historical entries keep the edit times stored in the ZIP when those times are present. If an imported revision number is already used, that snapshot is kept under an unused earlier history revision and still keeps its original edit time. The restore remains the latest history revision. Older backups without those times still restore. The restore itself is saved as a new revision with a fresh timestamp.
 
 Film IDs are remapped when a destination already holds a different file under the same ID. That keeps one club from picking up another club's footage.
 

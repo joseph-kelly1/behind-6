@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import shutil
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 from server.ids import is_safe_id, new_id
@@ -41,12 +42,19 @@ def restore_backup(store: Store, archive_path: Path, revision: int) -> dict:
         restored = _remap_project(incoming, id_map)
         restored["revision"] = current["revision"]
         validate_project(restored)
-        remapped_history = [_remap_project(item["project"], id_map) | {
-            "revision": item["revision"]
-        } for item in history]
+        remapped_history = []
+        for item in history:
+            remapped_history.append(
+                {
+                    "revision": item["revision"],
+                    "createdAt": item.get("createdAt"),
+                    "summary": item.get("summary"),
+                    "project": _remap_project(item["project"], id_map),
+                }
+            )
         _commit_media(store, staged_media, id_map, films)
         saved = store.put_project(restored)
-        _replace_history(store, remapped_history, saved)
+        _merge_history(store, remapped_history, saved)
         return saved
     finally:
         shutil.rmtree(staging, ignore_errors=True)
@@ -197,11 +205,50 @@ def _commit_media(store: Store, staged_media: dict, id_map: dict[str, str], film
         films_by_id.pop(old_id, None)
 
 
-def _replace_history(store: Store, snapshots: list[dict], current: dict) -> None:
+def _merge_history(store: Store, imported: list[dict], current: dict) -> None:
+    restore_revision = current["revision"]
     with store.connect() as conn:
-        conn.execute("DELETE FROM history")
-        for project in snapshots:
-            if project.get("revision") == current.get("revision"):
-                continue
-            store._insert_history(conn, project)
-        store._insert_history(conn, current)
+        rows = conn.execute(
+            "SELECT revision, created_at, summary, body FROM history"
+        ).fetchall()
+        occupied = {row["revision"] for row in rows}
+        restore_row = next((row for row in rows if row["revision"] == restore_revision), None)
+        if restore_row is None:
+            store._insert_history(conn, current)
+            occupied.add(restore_revision)
+
+        pending = []
+        for item in sorted(imported, key=lambda row: row["revision"]):
+            if item["revision"] not in occupied:
+                _insert_imported_history(conn, item, item["revision"])
+                occupied.add(item["revision"])
+            else:
+                pending.append(item)
+        if pending:
+            start = min(occupied) - len(pending)
+            for offset, item in enumerate(pending):
+                table_revision = start + offset
+                while table_revision in occupied:
+                    table_revision -= 1
+                _insert_imported_history(conn, item, table_revision)
+                occupied.add(table_revision)
+
+
+def _insert_imported_history(conn, item: dict, table_revision: int) -> None:
+    project = dict(item["project"])
+    created = item.get("createdAt")
+    if not isinstance(created, str) or not created:
+        created = _fresh_timestamp()
+    summary = item.get("summary")
+    if not isinstance(summary, str) or not summary:
+        name = project.get("name") if isinstance(project.get("name"), str) else "project"
+        summary = f"Saved {name}"
+    conn.execute(
+        """INSERT INTO history (revision, created_at, summary, body)
+           VALUES (?, ?, ?, ?)""",
+        (table_revision, created, summary, json.dumps(project)),
+    )
+
+
+def _fresh_timestamp() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
