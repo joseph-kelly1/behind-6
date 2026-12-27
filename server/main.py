@@ -51,6 +51,17 @@ def create_app(store: Store | None = None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.get("/api/history")
+    def get_history():
+        return {"revisions": current().list_history()}
+
+    @app.get("/api/history/{revision}")
+    def get_history_revision(revision: int):
+        snapshot = current().get_history(revision)
+        if snapshot is None:
+            raise HTTPException(status_code=404, detail="Unknown revision")
+        return snapshot
+
     @app.get("/api/report")
     def get_report(setId: str):
         project = current().get_project()

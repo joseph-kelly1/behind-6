@@ -6,6 +6,7 @@ import json
 import shutil
 import sqlite3
 import threading
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fixtures.sample import sample_project
@@ -36,7 +37,7 @@ class Store:
         self.ensure_sample()
 
     def connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path)
+        conn = sqlite3.connect(self.db_path, timeout=30)
         conn.row_factory = sqlite3.Row
         return conn
 
@@ -62,6 +63,15 @@ class Store:
                     manifest_name TEXT NOT NULL
                 )"""
             )
+            conn.execute(
+                """CREATE TABLE IF NOT EXISTS history (
+                    revision INTEGER PRIMARY KEY,
+                    created_at TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    body TEXT NOT NULL
+                )"""
+            )
+        self._backfill_history()
 
     def get_project(self) -> dict:
         with self.connect() as conn:
@@ -74,19 +84,88 @@ class Store:
     def put_project(self, incoming: dict) -> dict:
         validate_project(incoming)
         revision = incoming["revision"]
+        self.ensure_sample()
         with self._lock:
-            current = self.get_project()
-            if revision != current["revision"]:
-                raise ConflictError(current["revision"])
-            saved = dict(incoming)
-            saved["revision"] = current["revision"] + 1
-            saved["version"] = 1
-            with self.connect() as conn:
+            conn = self.connect()
+            try:
+                conn.isolation_level = None
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute("SELECT body FROM project WHERE id = 1").fetchone()
+                if row is None:
+                    conn.execute("ROLLBACK")
+                    raise RuntimeError("Project is missing")
+                current = json.loads(row["body"])
+                if revision != current["revision"]:
+                    conn.execute("ROLLBACK")
+                    raise ConflictError(current["revision"])
+                saved = dict(incoming)
+                saved["revision"] = current["revision"] + 1
+                saved["version"] = 1
                 conn.execute(
                     "UPDATE project SET body = ? WHERE id = 1",
                     (json.dumps(saved),),
                 )
-            return saved
+                self._insert_history(conn, saved)
+                conn.execute("COMMIT")
+                return saved
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+            finally:
+                conn.close()
+
+    def list_history(self) -> list[dict]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT revision, created_at, summary FROM history ORDER BY revision DESC"
+            ).fetchall()
+        return [
+            {
+                "revision": row["revision"],
+                "createdAt": row["created_at"],
+                "summary": row["summary"],
+            }
+            for row in rows
+        ]
+
+    def get_history(self, revision: int) -> dict | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT body FROM history WHERE revision = ?",
+                (revision,),
+            ).fetchone()
+        if row is None:
+            return None
+        return json.loads(row["body"])
+
+    def _backfill_history(self) -> None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT body FROM project WHERE id = 1").fetchone()
+            if row is None:
+                return
+            project = json.loads(row["body"])
+            revision = project.get("revision")
+            if not isinstance(revision, int):
+                return
+            existing = conn.execute(
+                "SELECT revision FROM history WHERE revision = ?",
+                (revision,),
+            ).fetchone()
+            if existing is None:
+                self._insert_history(conn, project)
+
+    def _insert_history(self, conn: sqlite3.Connection, project: dict) -> None:
+        created = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        name = project.get("name") if isinstance(project.get("name"), str) else "project"
+        summary = f"Saved {name}"
+        conn.execute(
+            """INSERT OR REPLACE INTO history (revision, created_at, summary, body)
+               VALUES (?, ?, ?, ?)""",
+            (project["revision"], created, summary, json.dumps(project)),
+        )
 
     def ensure_sample(self) -> None:
         with self._lock:
@@ -94,6 +173,7 @@ class Store:
                 row = conn.execute("SELECT body FROM project WHERE id = 1").fetchone()
             if row is not None:
                 self._refresh_old_sample_media(json.loads(row["body"]))
+                self._backfill_history()
                 return
             video_id = self._create_sample_video()
             project = sample_project({"set-1": video_id, "set-2": video_id})
@@ -107,6 +187,7 @@ class Store:
                     "INSERT INTO project (id, body) VALUES (1, ?)",
                     (json.dumps(project),),
                 )
+                self._insert_history(conn, project)
 
     def _refresh_old_sample_media(self, project: dict) -> None:
         """Replace unmodified old synthetic sample files. Keep IDs and project edits."""
