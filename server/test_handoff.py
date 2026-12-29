@@ -3,23 +3,18 @@
 import csv
 import io
 import json
-import os
-import tempfile
 import zipfile
 from pathlib import Path
-
-# Keep imports that may initialize the application away from its default data path.
-os.environ.setdefault("BEHIND6_DATA", tempfile.mkdtemp(prefix="behind6-handoff-import-"))
 
 from fastapi.testclient import TestClient
 
 from scoring.match_stats import match_stats
 from scoring.season import season_report
 from server.auth import COOKIE_NAME
-from server.main import create_app
 from server.providers import ProviderDB
 from server.store import Store
 from server.vision_bridge import process_sample_dir
+from e2e.make_synthetic import write_cfr
 
 ORIGIN = {"Origin": "http://testserver"}
 SEASON_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "season"
@@ -27,6 +22,8 @@ SEASON_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "season"
 
 def _new_club(path: Path, name: str) -> tuple[TestClient, Store, dict]:
     store = Store(path, sample_dir=process_sample_dir())
+    from server.main import create_app
+
     client = TestClient(create_app(store))
     response = client.post(
         "/api/club/setup",
@@ -64,13 +61,21 @@ def _corrupt_project_member(archive_bytes: bytes) -> bytes:
     return output.getvalue()
 
 
-def test_synthetic_computer_handoff_roundtrip(tmp_path: Path):
+def test_synthetic_computer_handoff_roundtrip(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("BEHIND6_DATA", str(tmp_path / "unused-import-safe-default"))
     source, source_store, _source_session = _new_club(tmp_path / "source-data", "Harbor source")
     destination, destination_store, destination_session = _new_club(
         tmp_path / "destination-data", "Lakeside destination"
     )
     assert source_store.data_dir != destination_store.data_dir
     assert source_store.db_path != destination_store.db_path
+    generated_clip = tmp_path / "distinct-synthetic-clip.mp4"
+    write_cfr(generated_clip, seconds=2.0, fps=12)
+    uploaded = source.post(
+        "/api/video", files={"file": (generated_clip.name, generated_clip.read_bytes(), "video/mp4")}
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    uploaded_video_id = uploaded.json()["videoId"]
 
     # Give the source its own members, policy and provider grant. Restore must not
     # replace the destination's club database or copy provider state.
@@ -112,6 +117,12 @@ def test_synthetic_computer_handoff_roundtrip(tmp_path: Path):
     assert saved.status_code == 200, saved.text
     saved_project = saved.json()
     source_history = source.get("/api/history").json()
+    with_video = dict(saved_project)
+    with_video["sets"] = [dict(set_obj) for set_obj in saved_project["sets"]]
+    with_video["sets"][0]["videoId"] = uploaded_video_id
+    video_saved = source.put("/api/project", json=with_video, headers=ORIGIN)
+    assert video_saved.status_code == 200, video_saved.text
+    saved_project = video_saved.json()
 
     # Import both checked-in sample matches through the actual season endpoint.
     imports = []
@@ -169,6 +180,11 @@ def test_synthetic_computer_handoff_roundtrip(tmp_path: Path):
     assert restored_project["sets"][0]["rallies"][0]["contacts"][1]["grade"] == "3"
     assert destination.get("/api/history").json()
     assert source_history
+    assert any(
+        (snapshot := destination.get(f"/api/history/{entry['revision']}", headers=ORIGIN)).status_code == 200
+        and snapshot.json().get("name") == "Harbor source synthetic match"
+        for entry in destination.get("/api/history", headers=ORIGIN).json()["revisions"]
+    )
 
     exported_csv = destination.get("/api/export.csv", params={"setId": "set-1"}, headers=ORIGIN)
     assert exported_csv.status_code == 200, exported_csv.text
@@ -191,9 +207,16 @@ def test_synthetic_computer_handoff_roundtrip(tmp_path: Path):
     ranged = destination.get(f"/api/video/{video_id}", headers={**ORIGIN, "Range": "bytes=0-31"})
     assert ranged.status_code == 206
     assert len(ranged.content) == 32
+    source_playback = source.get(f"/api/video/{uploaded_video_id}")
+    assert source_playback.status_code == 200
+    source_bytes = source_playback.content
+    restored_bytes = destination.get(f"/api/video/{video_id}").content
+    assert source_bytes == restored_bytes
 
     # A new app and Store instance prove the destination media survived restart.
     restarted_store = Store(tmp_path / "destination-data", sample_dir=process_sample_dir())
+    from server.main import create_app
+
     restarted = TestClient(create_app(restarted_store))
     login = restarted.post(
         "/api/login",
@@ -204,6 +227,8 @@ def test_synthetic_computer_handoff_roundtrip(tmp_path: Path):
     restarted_range = restarted.get(f"/api/video/{video_id}", headers={**ORIGIN, "Range": "bytes=0-31"})
     assert restarted_range.status_code == 206
     assert restarted_range.content == ranged.content
+    restarted_bytes = restarted.get(f"/api/video/{video_id}").content
+    assert restarted_bytes == source_bytes
 
     members_after = restarted.get("/api/members", headers=ORIGIN).json()["members"]
     assert members_after == destination_members_before
