@@ -1,4 +1,4 @@
-"""Background jobs for reels and rally suggestions, and the export library.
+"""Background jobs for reels, rally suggestions and player positions, and the export library.
 
 See server/jobs.md for the contract.
 """
@@ -514,6 +514,9 @@ class Worker:
         if job["kind"] == "reel":
             if role is not None and not can_export(role, policy):
                 return "Export is not allowed."
+        elif job["kind"] == "positions":
+            if role is not None and not can_review(role):
+                return "Coach or admin required."
         elif (role is not None and not can_review(role)) or not allow_suggestions(policy, has_file=False):
             return "Rally suggestions are disabled."
         return None
@@ -572,6 +575,8 @@ class Worker:
             params = json.loads(job["params"])
             if job["kind"] == "reel":
                 self._render(store, job, params, progress)
+            elif job["kind"] == "positions":
+                self._track(store, job, params, progress)
             else:
                 self._suggest(store, job, params, progress)
         except Stopped as exc:
@@ -583,7 +588,7 @@ class Worker:
             self._end(store, job_id, "failed", str(exc.detail))
         except Exception as exc:
             log.exception("Job %s failed", job_id)
-            what = "render the reel" if job["kind"] == "reel" else "suggest rallies"
+            what = {"reel": "render the reel", "positions": "track the players"}.get(job["kind"], "suggest rallies")
             self._end(store, job_id, "failed", f"Could not {what}: {exc}")
         finally:
             finished.set()
@@ -626,6 +631,13 @@ class Worker:
         intervals = [{"start": float(item["start"]), "end": float(item["end"])} for item in found or []]
         with database(store, write=True) as conn:
             self._finish(conn, job["job_id"], {"intervals": intervals})
+
+    def _track(self, store, job: dict, params: dict, progress) -> None:
+        from server.positions import run_job
+
+        result = run_job(store, params, progress)
+        with database(store, write=True) as conn:
+            self._finish(conn, job["job_id"], result)
 
     def _render(self, store, job: dict, params: dict, progress) -> None:
         source = store.source_path(params["videoId"])
@@ -777,6 +789,8 @@ def _job_payload(row: sqlite3.Row) -> dict:
         if result:
             result["url"] = f"/api/reel/{result['reelId']}"
             result["manifestUrl"] = f"/api/reel/{result['reelId']}/manifest"
+    elif row["kind"] == "positions":
+        request = {"kind": "positions", "setId": params["setId"]}
     else:
         request = {"kind": "suggestions", "videoId": params["videoId"]}
     return {
@@ -805,7 +819,7 @@ def _job_row(store, job_id: str) -> sqlite3.Row:
     return row
 
 
-ACTIONS = {"reel": "export", "suggestions": "review"}
+ACTIONS = {"reel": "export", "suggestions": "review", "positions": "review"}
 
 
 def register_jobs_routes(app: FastAPI, resolve_store, require_access) -> None:
@@ -854,7 +868,7 @@ def register_jobs_routes(app: FastAPI, resolve_store, require_access) -> None:
             raise HTTPException(status_code=400, detail="Job body must be JSON") from exc
         kind = body.get("kind") if isinstance(body, dict) else None
         if not isinstance(kind, str) or kind not in ACTIONS:
-            raise HTTPException(status_code=400, detail="kind must be reel or suggestions")
+            raise HTTPException(status_code=400, detail="kind must be reel, suggestions or positions")
         require_access(request, ACTIONS[kind])
         ctx = request.state.club
         if kind == "suggestions" and not allow_suggestions(ctx["policy"], has_file=False, local=ctx["local"]):
@@ -863,11 +877,18 @@ def register_jobs_routes(app: FastAPI, resolve_store, require_access) -> None:
         from server.footage import require_team_review
 
         def add():
-            build = _reel_params if kind == "reel" else _suggestion_params
-            params, key = build(store, body)
+            if kind == "positions":
+                from server.positions import job_params
+
+                params = job_params(store, body)
+                key = _digest(["positions", params["setId"], params["videoId"]])
+            else:
+                build = _reel_params if kind == "reel" else _suggestion_params
+                params, key = build(store, body)
             if kind == "reel":
                 require_team_review(request, store, params["videoId"])
-            fresh = body.get("rebuildOf") is not None
+            # A finished positions job is never reused. It decides for itself which rallies changed.
+            fresh = kind == "positions" or body.get("rebuildOf") is not None
             job_id, reused = enqueue(store, kind, params, key, member(request)[0], fresh=fresh)
             return {**_job_payload(_job_row(store, job_id)), "reused": reused, "skipped": params.get("skipped", 0)}
 

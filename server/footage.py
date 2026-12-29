@@ -26,6 +26,7 @@ from server.ids import is_safe_id
 from server.imports import PLAYBACK_PER_ORIGINAL, require_space
 from server.jobs import database
 from server.policy import can_review
+from server.positions import delete_film, film_counts
 from server.sample_id import is_current_synthetic_sample, is_old_synthetic_sample
 
 log = logging.getLogger(__name__)
@@ -427,6 +428,7 @@ def preview(store, video_id: str, scope: str) -> dict:
         jobs = [{"id": job["job_id"], "kind": job["kind"]} for job in _active_jobs(conn, video_id, scope)]
         earlier_reels = sum(film is None for film in _reel_films(store, conn).values())
         matched = {item["name"] for item in conn.execute("SELECT name FROM footage_uploads")}
+        counts = film_counts(conn, video_id) if scope == "film" else {"trackedRallies": 0, "positionEntries": 0}
     items = []
     for parts in plan["targets"]:
         base = _target(store, parts)
@@ -451,7 +453,7 @@ def preview(store, video_id: str, scope: str) -> dict:
     if scope == "film" and unmatched:
         stays.append(f"{unmatched} older uploaded suggestion files do not record their film, so they stay.")
     digest = hashlib.sha256(
-        json.dumps([video_id, scope, items, jobs, [item["id"] for item in sets], row is not None]).encode()
+        json.dumps([video_id, scope, items, jobs, [item["id"] for item in sets], row is not None, counts]).encode()
     ).hexdigest()
     return {
         "videoId": video_id,
@@ -460,6 +462,7 @@ def preview(store, video_id: str, scope: str) -> dict:
         "bytes": sum(item["bytes"] for item in items),
         "reels": len(plan["reelIds"]),
         "jobs": jobs,
+        **counts,
         "sets": sets,
         "stays": stays,
         "blocked": plan["blocked"],
@@ -514,6 +517,7 @@ def _commit(store, video_id: str, scope: str) -> None:
         if scope == "film":
             for table in ("media", "footage", "footage_uploads"):
                 conn.execute(f"DELETE FROM {table} WHERE video_id = ?", (video_id,))
+            delete_film(conn, video_id)
 
 
 def _remove(path: Path) -> None:

@@ -118,6 +118,9 @@ export function FootagePanel({ admin, revision }: { admin: boolean; revision: nu
             <div className="stack" role="group" aria-label="Confirm deletion">
               <strong>{SCOPE_LABELS[pending.scope]}: {film.name}</strong>
               <span>{pending.files.length} files, {sizeLabel(pending.bytes)}{pending.jobs.length ? `. ${pending.jobs.length} background jobs will be cancelled` : ''}.</span>
+              {pending.trackedRallies || pending.positionEntries ? (
+                <span>Player positions for {pending.trackedRallies ?? 0} rallies and {pending.positionEntries ?? 0} manual entries will be deleted.</span>
+              ) : null}
               <ul>
                 {pending.files.map((file) => <li key={file.path}>{file.path} ({sizeLabel(file.bytes)})</li>)}
               </ul>

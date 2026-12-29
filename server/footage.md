@@ -26,7 +26,7 @@ Model improvement and public demo have no feature behind them. The server only r
 
 `PATCH /api/footage/{id}` needs admin. The body takes any of `name`, `recordedOn`, `teamReview`, `modelImprovement`, `publicDemo`, `consentNote` and `keepUntil`.
 
-`GET /api/footage/{id}/deletion-preview?scope=` needs admin. It returns `files` (path and bytes), `bytes`, `reels`, `jobs`, `sets`, `stays`, `blocked`, `resuming` and `digest`.
+`GET /api/footage/{id}/deletion-preview?scope=` needs admin. It returns `files` (path and bytes), `bytes`, `reels`, `jobs`, `trackedRallies`, `positionEntries`, `sets`, `stays`, `blocked`, `resuming` and `digest`.
 
 `DELETE /api/footage/{id}` needs admin. Body `{ videoId, scope, digest }`. `videoId` must repeat the id in the path, or the server answers 400. If the files, reels, live jobs or sets changed since the preview, the server answers 409 and deletes nothing.
 
@@ -40,7 +40,7 @@ Model improvement and public demo have no feature behind them. The server only r
 | --- | --- | --- |
 | `playback` | The playback copy. | The original. The server refuses this scope when the original is missing. |
 | `reels` | Every reel made from the film. Cancels its reel jobs. | The original and the playback copy. |
-| `film` | The film's folder, its reels, its uploaded suggestion files and its footage record. Cancels its jobs. | Tagged contacts, scores, history, saved suggestions and playlists. |
+| `film` | The film's folder, its reels, its uploaded suggestion files, its player tracks and manual position entries, and its footage record. Cancels its jobs. | Tagged contacts, scores, history, saved suggestions and playlists. |
 
 The project is not changed. A set keeps its `videoId`, has no film and can be relinked. Saved suggestions hold times, labels and jersey readings, with no image data, so they stay.
 
@@ -66,4 +66,4 @@ A missing playback copy answers 404 with a message that says whether to rebuild 
 
 A backup holds `footage.json` with the records of the films the project uses. A restore writes them under the restored film ids. A `not_allowed` already on the destination for that film stays. A backup without `footage.json` restores as before.
 
-A restore checks the project, history, `media.json`, `footage.json` and `proposals.json` before it copies film or changes a record. A backup that fails a check answers 400 and changes nothing.
+A restore checks the project, history, `media.json`, `footage.json`, `proposals.json` and `positions.json` before it copies film or changes a record. A backup that fails a check answers 400 and changes nothing.

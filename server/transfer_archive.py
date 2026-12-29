@@ -11,6 +11,7 @@ from pathlib import Path
 from scoring.match_stats import match_stats
 from server.footage import export_footage
 from server.ids import is_safe_id
+from server.positions import export_positions
 from server.proposals import export_proposals
 from server.transfer_csv import build_export_csv
 
@@ -29,6 +30,7 @@ ALLOWED_JSON = {
     "history.json",
     "media.json",
     "proposals.json",
+    "positions.json",
     "footage.json",
     "reports/match.json",
     "reports/export.csv",
@@ -82,6 +84,7 @@ def write_backup_zip(path: Path, store, include_media: bool) -> dict:
         "reports/match.json": _json_bytes(match_report),
         "reports/export.csv": export_csv.encode("utf-8"),
         "proposals.json": _json_bytes(export_proposals(store)),
+        "positions.json": _json_bytes(export_positions(store)),
         "footage.json": _json_bytes(export_footage(store, [film["videoId"] for film in films])),
     }
     media_members = []
@@ -143,6 +146,7 @@ def read_backup_zip(path: Path) -> dict:
         history = _read_json(archive, members, "history.json")
         media = _read_json(archive, members, "media.json")
         proposals = _read_json(archive, members, "proposals.json") if "proposals.json" in members else None
+        positions = _read_json(archive, members, "positions.json") if "positions.json" in members else None
         footage = _read_json(archive, members, "footage.json") if "footage.json" in members else None
         _verify_checksums(archive, members, manifest)
         files = {}
@@ -155,6 +159,7 @@ def read_backup_zip(path: Path) -> dict:
             "history": history,
             "media": media,
             "proposals": proposals,
+            "positions": positions,
             "footage": footage,
             "members": members,
             "mediaMembers": files,

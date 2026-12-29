@@ -36,6 +36,7 @@ from server.tracking import register_tracking_routes
 from server.providers import register_provider_routes
 from server.season import register_season_routes
 from server.proposals import register_proposal_routes
+from server.positions import register_positions_routes
 from server.footage import missing_message, record_upload, register_footage_routes, require_team_review
 from server.imports import receive_film
 from server.jobs import record_reel, register_jobs_routes
@@ -721,6 +722,7 @@ def create_app(store: Store | None = None) -> FastAPI:
     register_provider_routes(app, resolve_store, require_access)
     register_season_routes(app, resolve_store, require_access)
     register_proposal_routes(app, resolve_store, require_access)
+    register_positions_routes(app, resolve_store, require_access)
     register_jobs_routes(app, resolve_store, require_access)
     register_footage_routes(app, resolve_store, require_access)
 

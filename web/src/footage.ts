@@ -34,6 +34,8 @@ export type DeletionPreview = {
   bytes: number
   reels: number
   jobs: Array<{ id: string }>
+  trackedRallies?: number
+  positionEntries?: number
   sets: Array<{ id: string; name: string }>
   stays: string[]
   blocked: string | null
