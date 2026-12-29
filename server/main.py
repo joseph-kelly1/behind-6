@@ -647,17 +647,17 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.post("/api/reel")
     async def post_reel(request: Request):
         require_access(request, "export")
-        try:
-            body = await request.json()
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail="Reel body must be JSON") from exc
+        body = await read_json(request, "Reel body must be JSON")
         video_id = body.get("videoId")
         if not isinstance(video_id, str) or not is_safe_id(video_id):
             raise HTTPException(status_code=400, detail="Invalid video id")
         require_team_review(request, resolve_store(request), video_id)
         intervals = body.get("intervals") or []
-        before = float(body.get("before") or 0)
-        after = float(body.get("after") or 0)
+        try:
+            before = float(body.get("before") or 0)
+            after = float(body.get("after") or 0)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail="before and after must be numbers of seconds") from exc
         try:
             saved = await run_in_threadpool(
                 resolve_store(request).save_reel, video_id, intervals, before, after

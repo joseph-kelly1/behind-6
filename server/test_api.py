@@ -205,3 +205,10 @@ def test_calibrate_maps_corners(tmp_path):
     body = response.json()
     assert abs(body["x"] - 0.0) < 0.05
     assert abs(body["y"] - 0.0) < 0.05
+
+
+def test_malformed_reel_requests_return_400(tmp_path):
+    client = TestClient(create_app(Store(tmp_path / "data", sample_dir=process_sample_dir())), raise_server_exceptions=False)
+    video_id = client.get("/api/project").json()["sets"][0]["videoId"]
+    for body in ([], "reel", {"videoId": video_id, "intervals": [], "before": [1]}, {"videoId": video_id, "after": "soon"}):
+        assert client.post("/api/reel", json=body).status_code == 400, body

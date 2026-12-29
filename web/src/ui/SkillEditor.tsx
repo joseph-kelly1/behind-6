@@ -143,7 +143,7 @@ export function SkillEditor({ project, set, rally, contact, onCourtIds, onChange
         </div>
       ) : null}
       <label className="field">Linked contact
-        <select value={contact.linkedId ?? contact.nextId ?? ''} onChange={(event) => patch({ linkedId: event.target.value || null, nextId: event.target.value || contact.nextId })}>
+        <select value={contact.linkedId ?? contact.nextId ?? ''} onChange={(event) => patch({ linkedId: event.target.value || null, nextId: event.target.value || null })}>
           <option value="">None</option>
           {rally.contacts.filter((item) => item.id !== contact.id).map((item) => (
             <option key={item.id} value={item.id}>{item.time.toFixed(2)}s {item.skill}</option>
