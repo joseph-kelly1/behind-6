@@ -53,6 +53,24 @@ export BEHIND6_DATA="$HOME/behind6-club"
 
 Open [Behind 6](http://127.0.0.1:8000). This command uses the installed environment and the built interface. It works without a package download. Set up club access in Team before sharing the computer. Keep the server on the loopback address.
 
+## Run in a container
+
+Docker Compose runs the app without installing Python or Node on the host. The image has the Python app, the built interface, the bundled starter and the license notices. It runs as the `behind6` user, not root. Club data is kept in the `behind6-data` volume at `/data`.
+
+```sh
+docker compose up --build -d
+```
+
+Wait until `docker compose ps` reports `healthy`. The first start encodes the sample clip, so allow up to two minutes. Then open [http://127.0.0.1:8000](http://127.0.0.1:8000).
+
+The port is published to `127.0.0.1` only. Local mode has no sign in, so do not publish it to other addresses. Set up club access before anyone else uses the port, as described in [Club mode and local mode](OFFICER.md#club-mode-and-local-mode).
+
+The image is CPU only. `requirements.txt` pins the CPU `onnxruntime` package, and the Dockerfile has no GPU profile.
+
+Stop the app with `docker compose down`. The volume keeps the data. `docker compose down -v` deletes the volume and every match in it. Back up the club from Backup in the app before you remove a volume, as described in [Back up a club](OFFICER.md#back-up-a-club).
+
+To upgrade, follow [Upgrade and roll back](#upgrade-and-roll-back), then run `docker compose up --build -d` on the new commit. The same volume starts with the new image.
+
 ## Upgrade and roll back
 
 1. Wait for the last save. Export the match with media and keep a separate copy of the camera files. Record the current scores and one late contact time.
