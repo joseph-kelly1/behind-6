@@ -79,6 +79,6 @@ A backup includes suggestions and decisions in `proposals.json`. Restoring it re
 
 Fetch `/api/tracking/fixtures`, enable the three switches, and post each fixture to `/api/tracking/evaluate`. Check that `fictional-clean` suggests the attack for `p1` and the dig for `p2`, reports one missed block, and gives 1.0 precision and coverage for attack and identity. Check that `fictional-obstruction` leaves the player unknown after conflicting jersey readings, records an observation gap reset, and reports one missed serve.
 
-The fixtures are invented and do not establish model accuracy. Identity precision and coverage use only tracks with `truthPlayerId`. If a fixture has no labeled tracks, identity precision and coverage are unavailable. Skill precision and coverage use only events listed in `labels`. No network or paid provider is used by this experiment.
+The fixtures are invented and do not establish model accuracy. Identity precision and coverage use only tracks with `truthPlayerId`. If a fixture has no labeled tracks, identity precision and coverage are unavailable. Skill precision and coverage use only events listed in `labels`. A skill with no labels reports unavailable precision and coverage and counts no false positives. No network or paid provider is used by this experiment.
 
 The switches for player tracking, jersey readings and skill suggestions are separate. Ball detection and rally suggestions have their own club switches. This version has no path estimation, so it has no switch for it.

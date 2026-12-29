@@ -80,6 +80,8 @@ The command writes ball.csv, manifest.json and numbered MP4 clips. It does not a
 
 ## Delivery sequence
 
+The [status by stage](STATUS.md) lists what each stage has built, the check that covers it and what is still open.
+
 The estimates assume one developer working 10 focused hours a week. Each stage ends with a usable result. Hours include testing and review, but exclude waiting for footage and open-ended model research.
 
 | Stage | Hours | Work and release check |

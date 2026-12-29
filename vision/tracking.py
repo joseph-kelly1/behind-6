@@ -213,9 +213,9 @@ def evaluate(fixture: dict, suggestions: list[dict], enabled: bool = True) -> di
             continue
         tp = sum(1 for item in offered if str(item.get("eventId")) in truth and item.get("playerId") == truth[str(item.get("eventId"))].get("playerId"))
         fn = sum(1 for event_id, event in truth.items() if not any(item.get("eventId") == event.get("eventId") and item.get("playerId") == event.get("playerId") for item in offered))
-        fp = len(offered) - tp
+        fp = len(offered) - tp if truth else 0
         result[skill] = {"suggested": len(offered), "truePositive": tp, "falsePositive": fp,
-                         "labeledEvents": len(truth), "precision": tp / len(offered) if offered else None,
+                         "labeledEvents": len(truth), "precision": tp / len(offered) if truth and offered else None,
                          "coverage": tp / len(truth) if truth else None, "misses": fn}
     return result
 
