@@ -158,6 +158,18 @@ def test_undo_leaves_a_rally_unconfirmed_when_it_changed_since(tmp_path):
     assert not any(c.get("proposalId") for c in rally_one(after)["contacts"])
 
 
+def test_undo_unconfirms_a_rally_that_was_reconfirmed_with_the_contact(tmp_path):
+    _, client = make(tmp_path)
+    save(client)
+    project = decide(client, queue(client)[0], reopenRally=True).json()["project"]
+    rally_one(project)["winner"] = "home" if rally_one(project)["winner"] == "away" else "away"
+    rally_one(project)["confirmed"] = True
+    project = client.put("/api/project", json=project).json()
+    after = client.post("/api/proposals/undo", json={"setId": "set-1", "revision": project["revision"]}).json()["project"]
+    assert not any(c.get("proposalId") for c in rally_one(after)["contacts"])
+    assert not rally_one(after)["confirmed"]
+
+
 def test_stale_revision_and_failed_write_change_neither_side(tmp_path, monkeypatch):
     store, client = make(tmp_path)
     before = client.get("/api/project").json()

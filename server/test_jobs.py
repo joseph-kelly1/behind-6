@@ -483,3 +483,10 @@ def test_unreadable_and_failed_imports_leave_no_files(client, monkeypatch):
     good = (process_sample_dir() / "source.mp4").read_bytes()
     assert upload(client, good).status_code == 400
     assert media_folders(client) == before
+
+
+@pytest.mark.parametrize("field", ["kind", "mode"])
+def test_a_job_field_that_is_not_text_is_refused_as_bad_input(client, field):
+    body = reel_body(project_of(client))
+    response = client.post("/api/jobs", json={**body, field: []})
+    assert response.status_code == 400, response.text

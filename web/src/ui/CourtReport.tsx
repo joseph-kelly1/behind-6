@@ -110,6 +110,7 @@ export function CourtReport({
       path.shape.endKind === 'dig' ? 'dig is the observed endpoint' : null,
       path.shape.endKind === 'block' ? 'off the block' : null,
       path.rally.confirmed ? null : 'unconfirmed',
+      path.rally.winner === 'replay' ? 'replay, not counted' : null,
     ].filter((note): note is string => note !== null)
   const whereFor = (path: CourtPath) => `${wholeMatch ? `${path.set.name} · ` : ''}Rally ${path.rallyNumber}`
   const describe = (path: CourtPath) =>

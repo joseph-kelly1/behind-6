@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getSeasonAnalysis, measureText, NO_FILTERS, seasonCsvUrl, type Measure, type SeasonAnalysis } from './seasonAnalysis.ts'
 import { SeasonAnalysisPanel } from './ui/SeasonAnalysisPanel.tsx'
+import { SeasonCourtMap } from './ui/SeasonCourtMap.tsx'
 
 const { requestMock } = vi.hoisted(() => ({ requestMock: vi.fn() }))
 vi.mock('./api.ts', async (importOriginal) => {
@@ -45,6 +46,17 @@ describe('season analysis API', () => {
 
   it('shows an empty denominator as not available', () => {
     expect(measureText({ ...sideOut, numerator: 0, denominator: 0, display: null })).toBe('Not available (0/0)')
+  })
+})
+
+describe('SeasonCourtMap', () => {
+  it('draws a path with an estimated point dashed and says how many there are', () => {
+    const [path] = report.court.paths
+    const estimated = { ...path!, contactId: 'e', origin: { x: 4, y: 7, estimated: true } }
+    render(<SeasonCourtMap court={{ ...report.court, paths: [path!, estimated] }} />)
+    const lines = screen.getAllByTestId('season-path').map((item) => item.querySelector('line')?.getAttribute('stroke-dasharray'))
+    expect(lines).toEqual([null, '7 5'])
+    expect(screen.getByText('1 path uses an estimated point and is dashed.', { exact: false })).toBeInTheDocument()
   })
 })
 

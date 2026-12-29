@@ -88,8 +88,11 @@ export type AttackCounts = {
   unconfirmed: number
 }
 
+/** A replay awards no credit, so it stays out of the totals like an unconfirmed rally. */
 function confirmedAttacks(events: CourtEvent[]): CourtEvent[] {
-  return events.filter((event) => event.contact.skill === 'attack' && event.rally.confirmed)
+  return events.filter(
+    (event) => event.contact.skill === 'attack' && event.rally.confirmed && (event.rally.winner === 'home' || event.rally.winner === 'away'),
+  )
 }
 
 export function attackCounts(events: CourtEvent[]): AttackCounts {

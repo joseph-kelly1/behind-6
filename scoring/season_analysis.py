@@ -177,13 +177,30 @@ def _opponent(entry: dict, side: str) -> tuple[str, str | None]:
 
 
 def _end_point(contact: dict, contacts: list[dict]) -> dict | None:
-    """Match resolvedEnd in web/src/domain/court.ts."""
+    """Match endpointOf in web/src/domain/courtReport.ts."""
     next_id = contact.get("nextId")
     if next_id:
         for item in contacts:
             if item.get("id") == next_id and item.get("origin"):
                 return item["origin"]
-    return contact.get("end")
+    if contact.get("end"):
+        return contact["end"]
+    block = _block_touch(contact, contacts)
+    return block.get("origin") if block else None
+
+
+def _block_touch(attack: dict, contacts: list[dict]) -> dict | None:
+    """Match blockTouch in web/src/domain/attack.ts."""
+    if attack.get("skill") != "attack":
+        return None
+    ordered = sorted(contacts, key=lambda item: item["time"])
+    block = next((item for item in ordered if item.get("id") == attack.get("nextId")), None)
+    if block is None:
+        index = next(i for i, item in enumerate(ordered) if item.get("id") == attack.get("id"))
+        block = ordered[index + 1] if index + 1 < len(ordered) else None
+    if block and block.get("skill") == "block" and block.get("team") != attack.get("team"):
+        return block
+    return None
 
 
 def select(entries: list[dict], aliases: dict, filters: dict) -> dict:
