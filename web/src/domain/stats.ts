@@ -1,6 +1,6 @@
 import type { MatchSet, Project, Side, StatLine } from '../schema.ts'
 import { terminalPoint } from './matchStats.ts'
-import { otherSide, scoreSet } from './score.ts'
+import { otherSide } from './score.ts'
 
 function emptyLine(team: Side, playerId: string | null): StatLine {
   return {
@@ -58,19 +58,20 @@ export function verifiedStats(project: Project, setId?: string): StatLine[] {
           unknownTeams.add(contact.team)
         }
         const row = touch(contact.team, contact.playerId)
+        const outcome = contact.outcome.toLowerCase()
         if (contact.skill === 'attack') {
           row.attacks += 1
-          if (contact.outcome === 'kill') {
+          if (outcome === 'kill') {
             row.kills += 1
           }
-          if (contact.outcome === 'error') {
+          if (outcome === 'error') {
             row.errors += 1
           }
         }
-        if (contact.skill === 'serve' && contact.outcome === 'ace') {
+        if (contact.skill === 'serve' && outcome === 'ace') {
           row.aces += 1
         }
-        if (contact.skill === 'dig' && isDigCredit(contact.outcome)) {
+        if (contact.skill === 'dig' && isDigCredit(outcome)) {
           row.digs += 1
         }
         if (contact === fault) {
@@ -98,12 +99,20 @@ export function verifiedStats(project: Project, setId?: string): StatLine[] {
       order.push(unknown)
     }
   }
-  return order
+  const listed = new Set(order)
+  const extras = [...lines.values()].filter((row) => !listed.has(row))
+  extras.sort((a, b) => compareText(a.team, b.team) || compareText(a.playerId ?? '', b.playerId ?? ''))
+  return [...order, ...extras]
 }
 
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+/** Count each confirmed opposing win once. Sanctions and score adjustments are not rally wins. */
 export function teamPointsConceded(set: MatchSet): { home: number; away: number } {
-  const scored = scoreSet(set)
-  return { home: scored.awayScore, away: scored.homeScore }
+  const won = (side: Side) => set.rallies.filter((rally) => rally.confirmed && rally.winner === side).length
+  return { home: won('away'), away: won('home') }
 }
 
 export function hittingPercentage(kills: number, errors: number, attempts: number): number | null {

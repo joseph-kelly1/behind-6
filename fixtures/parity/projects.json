@@ -1,0 +1,1280 @@
+[
+ {
+  "version": 1,
+  "revision": 1,
+  "name": "Parity scoring",
+  "home": {
+   "name": "Cedar Point",
+   "players": [
+    {
+     "id": "h1",
+     "name": "Ada",
+     "number": "1"
+    },
+    {
+     "id": "h2",
+     "name": "Bea",
+     "number": "2"
+    },
+    {
+     "id": "h3",
+     "name": "Cleo",
+     "number": "3"
+    },
+    {
+     "id": "h4",
+     "name": "Dina",
+     "number": "4"
+    },
+    {
+     "id": "h5",
+     "name": "Eve",
+     "number": "5"
+    },
+    {
+     "id": "h6",
+     "name": "Faye",
+     "number": "6"
+    },
+    {
+     "id": "h7",
+     "name": "Gia",
+     "number": "7"
+    },
+    {
+     "id": "h8",
+     "name": "Hana",
+     "number": "8"
+    }
+   ]
+  },
+  "away": {
+   "name": "Lake Forest",
+   "players": [
+    {
+     "id": "a1",
+     "name": "Iris",
+     "number": "1"
+    },
+    {
+     "id": "a2",
+     "name": "Juno",
+     "number": "2"
+    },
+    {
+     "id": "a3",
+     "name": "Kit",
+     "number": "3"
+    },
+    {
+     "id": "a4",
+     "name": "Lena",
+     "number": "4"
+    },
+    {
+     "id": "a5",
+     "name": "Mara",
+     "number": "5"
+    },
+    {
+     "id": "a6",
+     "name": "Nell",
+     "number": "6"
+    },
+    {
+     "id": "a7",
+     "name": "Oona",
+     "number": "7"
+    },
+    {
+     "id": "a8",
+     "name": "Pia",
+     "number": "8"
+    }
+   ]
+  },
+  "sets": [
+   {
+    "id": "s1",
+    "name": "Set 1",
+    "videoId": null,
+    "duration": 60.0,
+    "fps": 30.0,
+    "near": "home",
+    "firstServer": "home",
+    "homeLineup": [
+     "h1",
+     "h2",
+     "h3",
+     "h4",
+     "h5",
+     "h6"
+    ],
+    "awayLineup": [
+     "a1",
+     "a2",
+     "a3",
+     "a4",
+     "a5",
+     "a6"
+    ],
+    "homeRotation": 1,
+    "awayRotation": 1,
+    "complete": true,
+    "rallies": [
+     {
+      "id": "r1",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "home",
+      "confirmed": true,
+      "contacts": [
+       {
+        "id": "c005",
+        "time": 5.0,
+        "team": "home",
+        "playerId": "h1",
+        "skill": "serve",
+        "outcome": "ace",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       },
+       {
+        "id": "c006",
+        "time": 6.0,
+        "team": "away",
+        "playerId": "a2",
+        "skill": "reception",
+        "outcome": "error",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       }
+      ]
+     },
+     {
+      "id": "r2",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "away",
+      "confirmed": true,
+      "contacts": [
+       {
+        "id": "c007",
+        "time": 7.0,
+        "team": "home",
+        "playerId": "h1",
+        "skill": "serve",
+        "outcome": "error",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       },
+       {
+        "id": "c008",
+        "time": 8.0,
+        "team": "home",
+        "playerId": "h2",
+        "skill": "attack",
+        "outcome": "error",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       }
+      ]
+     },
+     {
+      "id": "r3",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "away",
+      "confirmed": true,
+      "contacts": [
+       {
+        "id": "c003",
+        "time": -1.0,
+        "team": "away",
+        "playerId": "a2",
+        "skill": "serve",
+        "outcome": "play",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null,
+        "type": "float"
+       },
+       {
+        "id": "c004",
+        "time": 0.0,
+        "team": "home",
+        "playerId": "h3",
+        "skill": "reception",
+        "outcome": "play",
+        "grade": "2",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       },
+       {
+        "id": "c001",
+        "time": 1.0,
+        "team": "home",
+        "playerId": "h5",
+        "skill": "set",
+        "outcome": "play",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null,
+        "assist": true,
+        "linkedId": "c002"
+       },
+       {
+        "id": "c002",
+        "time": 2.0,
+        "team": "home",
+        "playerId": "h2",
+        "skill": "attack",
+        "outcome": "play",
+        "grade": "",
+        "phase": "reception",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       },
+       {
+        "id": "c009",
+        "time": 9.0,
+        "team": "away",
+        "playerId": "a3",
+        "skill": "block",
+        "outcome": "play",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null,
+        "blockCredit": "assist"
+       },
+       {
+        "id": "c010",
+        "time": 10.0,
+        "team": "away",
+        "playerId": "a4",
+        "skill": "block",
+        "outcome": "play",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null,
+        "blockCredit": "assist"
+       },
+       {
+        "id": "c011",
+        "time": 11.0,
+        "team": "away",
+        "playerId": "a5",
+        "skill": "dig",
+        "outcome": "dig",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null,
+        "opportunity": true,
+        "controlled": true
+       },
+       {
+        "id": "c012",
+        "time": 12.0,
+        "team": "home",
+        "playerId": "h4",
+        "skill": "dig",
+        "outcome": "dig",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null,
+        "opportunity": true,
+        "disputed": true
+       },
+       {
+        "id": "c013",
+        "time": 13.0,
+        "team": "away",
+        "playerId": null,
+        "skill": "attack",
+        "outcome": "Kill",
+        "grade": "",
+        "phase": "transition",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       }
+      ]
+     },
+     {
+      "id": "r4",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "replay",
+      "confirmed": true,
+      "contacts": [
+       {
+        "id": "c014",
+        "time": 14.0,
+        "team": "away",
+        "playerId": "a2",
+        "skill": "serve",
+        "outcome": "ace",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       }
+      ]
+     },
+     {
+      "id": "r5",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "home",
+      "confirmed": false,
+      "contacts": [
+       {
+        "id": "c015",
+        "time": 15.0,
+        "team": "home",
+        "playerId": "h1",
+        "skill": "serve",
+        "outcome": "ace",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       }
+      ]
+     },
+     {
+      "id": "r6",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "home",
+      "confirmed": true,
+      "contacts": [
+       {
+        "id": "c016",
+        "time": 16.0,
+        "team": "home",
+        "playerId": "h9",
+        "skill": "set",
+        "outcome": "play",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       },
+       {
+        "id": "c017",
+        "time": 17.0,
+        "team": "home",
+        "playerId": "h2",
+        "skill": "serve",
+        "outcome": "play",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       },
+       {
+        "id": "c018",
+        "time": 18.0,
+        "team": "away",
+        "playerId": "a1",
+        "skill": "reception",
+        "outcome": "error",
+        "grade": "0",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       }
+      ]
+     },
+     {
+      "id": "r7",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "away",
+      "confirmed": true,
+      "contacts": [
+       {
+        "id": "c019",
+        "time": 19.0,
+        "team": "home",
+        "playerId": "h2",
+        "skill": "serve",
+        "outcome": "play",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       },
+       {
+        "id": "c020",
+        "time": 20.0,
+        "team": "away",
+        "playerId": "a6",
+        "skill": "dig",
+        "outcome": "dig",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       },
+       {
+        "id": "c021",
+        "time": 21.0,
+        "team": "away",
+        "playerId": "a3",
+        "skill": "attack",
+        "outcome": "kill",
+        "grade": "",
+        "phase": "transition",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       },
+       {
+        "id": "c022",
+        "time": 22.0,
+        "team": "home",
+        "playerId": "h4",
+        "skill": "dig",
+        "outcome": "miss",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null,
+        "opportunity": true
+       }
+      ],
+      "cause": "kill"
+     }
+    ],
+    "changes": [
+     {
+      "id": "sanction-1",
+      "rallyId": "r6",
+      "kind": "sanction",
+      "team": "away"
+     },
+     {
+      "id": "adjust-1",
+      "rallyId": "r7",
+      "kind": "adjustment",
+      "team": "away",
+      "delta": 1
+     },
+     {
+      "id": "switch-1",
+      "rallyId": "r7",
+      "kind": "switch"
+     }
+    ]
+   }
+  ],
+  "filters": [],
+  "rubricVersion": "club-1"
+ },
+ {
+  "version": 1,
+  "revision": 1,
+  "name": "Parity lineup",
+  "home": {
+   "name": "Cedar Point",
+   "players": [
+    {
+     "id": "h1",
+     "name": "Ada",
+     "number": "1"
+    },
+    {
+     "id": "h2",
+     "name": "Bea",
+     "number": "2"
+    },
+    {
+     "id": "h3",
+     "name": "Cleo",
+     "number": "3"
+    },
+    {
+     "id": "h4",
+     "name": "Dina",
+     "number": "4"
+    },
+    {
+     "id": "h5",
+     "name": "Eve",
+     "number": "5"
+    },
+    {
+     "id": "h6",
+     "name": "Faye",
+     "number": "6"
+    },
+    {
+     "id": "h7",
+     "name": "Gia",
+     "number": "7"
+    },
+    {
+     "id": "h8",
+     "name": "Hana",
+     "number": "8"
+    }
+   ]
+  },
+  "away": {
+   "name": "Lake Forest",
+   "players": [
+    {
+     "id": "a1",
+     "name": "Iris",
+     "number": "1"
+    },
+    {
+     "id": "a2",
+     "name": "Juno",
+     "number": "2"
+    },
+    {
+     "id": "a3",
+     "name": "Kit",
+     "number": "3"
+    },
+    {
+     "id": "a4",
+     "name": "Lena",
+     "number": "4"
+    },
+    {
+     "id": "a5",
+     "name": "Mara",
+     "number": "5"
+    },
+    {
+     "id": "a6",
+     "name": "Nell",
+     "number": "6"
+    },
+    {
+     "id": "a7",
+     "name": "Oona",
+     "number": "7"
+    },
+    {
+     "id": "a8",
+     "name": "Pia",
+     "number": "8"
+    }
+   ]
+  },
+  "sets": [
+   {
+    "id": "s1",
+    "name": "Set 1",
+    "videoId": null,
+    "duration": 60.0,
+    "fps": 30.0,
+    "near": "home",
+    "firstServer": "home",
+    "homeLineup": [
+     "h1",
+     "h2",
+     "h3",
+     "h4",
+     "h5",
+     "h6"
+    ],
+    "awayLineup": [
+     "a1",
+     "a2",
+     "a3",
+     "a4",
+     "a5",
+     "a6"
+    ],
+    "homeRotation": 1,
+    "awayRotation": 1,
+    "complete": false,
+    "rallies": [
+     {
+      "id": "r1",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "home",
+      "confirmed": true,
+      "contacts": [
+       {
+        "id": "c023",
+        "time": 23.0,
+        "team": "home",
+        "playerId": "h7",
+        "skill": "serve",
+        "outcome": "play",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       }
+      ]
+     },
+     {
+      "id": "r2",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "home",
+      "confirmed": true,
+      "contacts": [
+       {
+        "id": "c024",
+        "time": 24.0,
+        "team": "home",
+        "playerId": "h1",
+        "skill": "serve",
+        "outcome": "play",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       },
+       {
+        "id": "c025",
+        "time": 25.0,
+        "team": "away",
+        "playerId": "a1",
+        "skill": "reception",
+        "outcome": "play",
+        "grade": "3",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       },
+       {
+        "id": "c026",
+        "time": 26.0,
+        "team": "away",
+        "playerId": "a5",
+        "skill": "set",
+        "outcome": "play",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       },
+       {
+        "id": "c027",
+        "time": 27.0,
+        "team": "away",
+        "playerId": "a4",
+        "skill": "attack",
+        "outcome": "play",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       },
+       {
+        "id": "c028",
+        "time": 28.0,
+        "team": "home",
+        "playerId": "h7",
+        "skill": "dig",
+        "outcome": "dig",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null,
+        "opportunity": true
+       }
+      ]
+     },
+     {
+      "id": "r3",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "away",
+      "confirmed": true,
+      "contacts": [
+       {
+        "id": "c029",
+        "time": 29.0,
+        "team": "home",
+        "playerId": "h1",
+        "skill": "serve",
+        "outcome": "error",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       }
+      ]
+     },
+     {
+      "id": "r4",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "away",
+      "confirmed": true,
+      "contacts": [
+       {
+        "id": "c030",
+        "time": 30.0,
+        "team": "away",
+        "playerId": "a2",
+        "skill": "serve",
+        "outcome": "play",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       },
+       {
+        "id": "c031",
+        "time": 31.0,
+        "team": "home",
+        "playerId": "h8",
+        "skill": "reception",
+        "outcome": "error",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       },
+       {
+        "id": "c032",
+        "time": 32.0,
+        "team": "home",
+        "playerId": "h5",
+        "skill": "set",
+        "outcome": "error",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       }
+      ]
+     },
+     {
+      "id": "r5",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "away",
+      "confirmed": true,
+      "contacts": [
+       {
+        "id": "c033",
+        "time": 33.0,
+        "team": "away",
+        "playerId": "a2",
+        "skill": "serve",
+        "outcome": "play",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       },
+       {
+        "id": "c034",
+        "time": 34.0,
+        "team": "home",
+        "playerId": "h2",
+        "skill": "attack",
+        "outcome": "error",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null
+       },
+       {
+        "id": "c035",
+        "time": 35.0,
+        "team": "away",
+        "playerId": "a7",
+        "skill": "block",
+        "outcome": "play",
+        "grade": "",
+        "phase": "",
+        "origin": null,
+        "end": null,
+        "nextId": null,
+        "blockCredit": "touch"
+       }
+      ],
+      "cause": "attackError"
+     }
+    ],
+    "changes": [
+     {
+      "id": "lib-1",
+      "rallyId": "r1",
+      "kind": "libero",
+      "team": "home",
+      "slot": 1,
+      "playerId": "h7",
+      "lineupVersion": 1
+     },
+     {
+      "id": "ret-1",
+      "rallyId": "r2",
+      "kind": "return",
+      "team": "home",
+      "slot": 1,
+      "playerId": "h7",
+      "lineupVersion": 1
+     },
+     {
+      "id": "sub-1",
+      "rallyId": "r2",
+      "kind": "substitution",
+      "team": "home",
+      "slot": 2,
+      "playerId": "h8",
+      "lineupVersion": 1
+     },
+     {
+      "id": "ret-2",
+      "rallyId": "r3",
+      "kind": "return",
+      "team": "home",
+      "slot": 2,
+      "playerId": "h8",
+      "lineupVersion": 1
+     },
+     {
+      "id": "sub-2",
+      "rallyId": "r4",
+      "kind": "substitution",
+      "team": "home",
+      "slot": 3,
+      "playerId": "h8",
+      "lineupVersion": 1
+     },
+     {
+      "id": "lib-2",
+      "rallyId": "r5",
+      "kind": "libero",
+      "team": "away",
+      "slot": 3,
+      "playerId": "a7",
+      "lineupVersion": 1
+     },
+     {
+      "id": "bad-1",
+      "rallyId": "r5",
+      "kind": "substitution",
+      "team": "home",
+      "slot": 4,
+      "playerId": "h5",
+      "lineupVersion": 1
+     }
+    ]
+   }
+  ],
+  "filters": [],
+  "rules": {
+   "pointsToWinSet": 25,
+   "winBy": 2,
+   "substitutionsPerSet": 2,
+   "reentryOnlyForReplacedPlayer": true,
+   "liberoMayServe": false,
+   "liberoBackRowOnly": true,
+   "clubNote": "kept"
+  }
+ },
+ {
+  "version": 1,
+  "revision": 1,
+  "name": "Parity finish",
+  "home": {
+   "name": "Cedar Point",
+   "players": [
+    {
+     "id": "h1",
+     "name": "Ada",
+     "number": "1"
+    },
+    {
+     "id": "h2",
+     "name": "Bea",
+     "number": "2"
+    },
+    {
+     "id": "h3",
+     "name": "Cleo",
+     "number": "3"
+    },
+    {
+     "id": "h4",
+     "name": "Dina",
+     "number": "4"
+    },
+    {
+     "id": "h5",
+     "name": "Eve",
+     "number": "5"
+    },
+    {
+     "id": "h6",
+     "name": "Faye",
+     "number": "6"
+    },
+    {
+     "id": "h7",
+     "name": "Gia",
+     "number": "7"
+    },
+    {
+     "id": "h8",
+     "name": "Hana",
+     "number": "8"
+    }
+   ]
+  },
+  "away": {
+   "name": "Lake Forest",
+   "players": [
+    {
+     "id": "a1",
+     "name": "Iris",
+     "number": "1"
+    },
+    {
+     "id": "a2",
+     "name": "Juno",
+     "number": "2"
+    },
+    {
+     "id": "a3",
+     "name": "Kit",
+     "number": "3"
+    },
+    {
+     "id": "a4",
+     "name": "Lena",
+     "number": "4"
+    },
+    {
+     "id": "a5",
+     "name": "Mara",
+     "number": "5"
+    },
+    {
+     "id": "a6",
+     "name": "Nell",
+     "number": "6"
+    },
+    {
+     "id": "a7",
+     "name": "Oona",
+     "number": "7"
+    },
+    {
+     "id": "a8",
+     "name": "Pia",
+     "number": "8"
+    }
+   ]
+  },
+  "sets": [
+   {
+    "id": "s1",
+    "name": "Set 1",
+    "videoId": null,
+    "duration": 60.0,
+    "fps": 30.0,
+    "near": "home",
+    "firstServer": "home",
+    "homeLineup": [
+     "h1",
+     "h2",
+     "h3",
+     "h4",
+     "h5",
+     "h6"
+    ],
+    "awayLineup": [
+     "a1",
+     "a2",
+     "a3",
+     "a4",
+     "a5",
+     "a6"
+    ],
+    "homeRotation": 1,
+    "awayRotation": 1,
+    "complete": true,
+    "rallies": [
+     {
+      "id": "a1",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "home",
+      "confirmed": true,
+      "contacts": []
+     },
+     {
+      "id": "a2",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "home",
+      "confirmed": true,
+      "contacts": []
+     }
+    ],
+    "changes": []
+   },
+   {
+    "id": "s2",
+    "name": "Set 2",
+    "videoId": null,
+    "duration": 60.0,
+    "fps": 30.0,
+    "near": "home",
+    "firstServer": "home",
+    "homeLineup": [
+     "h1",
+     "h2",
+     "h3",
+     "h4",
+     "h5",
+     "h6"
+    ],
+    "awayLineup": [
+     "a1",
+     "a2",
+     "a3",
+     "a4",
+     "a5",
+     "a6"
+    ],
+    "homeRotation": 1,
+    "awayRotation": 1,
+    "complete": true,
+    "rallies": [
+     {
+      "id": "b1",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "home",
+      "confirmed": true,
+      "contacts": []
+     },
+     {
+      "id": "b2",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "home",
+      "confirmed": true,
+      "contacts": []
+     },
+     {
+      "id": "b3",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "home",
+      "confirmed": true,
+      "contacts": []
+     }
+    ],
+    "changes": []
+   },
+   {
+    "id": "s3",
+    "name": "Set 3",
+    "videoId": null,
+    "duration": 60.0,
+    "fps": 30.0,
+    "near": "home",
+    "firstServer": "home",
+    "homeLineup": [
+     "h1",
+     "h2",
+     "h3",
+     "h4",
+     "h5",
+     "h6"
+    ],
+    "awayLineup": [
+     "a1",
+     "a2",
+     "a3",
+     "a4",
+     "a5",
+     "a6"
+    ],
+    "homeRotation": 1,
+    "awayRotation": 1,
+    "complete": true,
+    "rallies": [
+     {
+      "id": "c1",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "home",
+      "confirmed": true,
+      "contacts": []
+     },
+     {
+      "id": "c2",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "away",
+      "confirmed": true,
+      "contacts": []
+     },
+     {
+      "id": "c3",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "home",
+      "confirmed": true,
+      "contacts": []
+     },
+     {
+      "id": "c4",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "away",
+      "confirmed": true,
+      "contacts": []
+     },
+     {
+      "id": "c5",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "home",
+      "confirmed": true,
+      "contacts": []
+     },
+     {
+      "id": "c6",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "away",
+      "confirmed": true,
+      "contacts": []
+     },
+     {
+      "id": "c7",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "home",
+      "confirmed": true,
+      "contacts": []
+     },
+     {
+      "id": "c8",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "away",
+      "confirmed": true,
+      "contacts": []
+     },
+     {
+      "id": "c9",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "home",
+      "confirmed": true,
+      "contacts": []
+     },
+     {
+      "id": "c10",
+      "start": 0.0,
+      "end": 1.0,
+      "winner": "home",
+      "confirmed": true,
+      "contacts": []
+     }
+    ],
+    "changes": [
+     {
+      "id": "check-1",
+      "rallyId": "c3",
+      "kind": "checkpoint",
+      "homeScore": 1,
+      "awayScore": 1
+     },
+     {
+      "id": "check-2",
+      "rallyId": "c4",
+      "kind": "checkpoint",
+      "homeScore": 2,
+      "awayScore": 1
+     },
+     {
+      "id": "check-3",
+      "rallyId": "c5",
+      "kind": "checkpoint",
+      "homeScore": 1,
+      "awayScore": 2
+     },
+     {
+      "id": "adjust-bad",
+      "rallyId": "c5",
+      "kind": "adjustment"
+     },
+     {
+      "id": "switch-1",
+      "rallyId": "c6",
+      "kind": "switch"
+     }
+    ]
+   }
+  ],
+  "filters": [],
+  "rules": {
+   "pointsToWinSet": 3,
+   "pointsToWinDecidingSet": 2,
+   "winBy": 2,
+   "pointCap": 5,
+   "setsInMatch": 2
+  }
+ }
+]

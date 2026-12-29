@@ -1,0 +1,63 @@
+{
+  "Parity scoring": {
+    "scores": { "s1": [3, 4] },
+    "conflicts": { "s1": 0 },
+    "warnings": [],
+    "teams": {
+      "home": { "pointsScored": 2, "pointsConceded": 3, "sideOutAttempts": 1, "sideOuts": 0, "breakPointAttempts": 4, "breakPoints": 2,
+        "digs": 1, "digOpportunities": 1, "digOpportunityDigs": 0, "digSuccessRateDisplay": "0.000", "concededOpponentKills": 2, "concededAces": 0 },
+      "away": { "pointsScored": 3, "pointsConceded": 2, "sideOutAttempts": 4, "sideOuts": 2, "breakPointAttempts": 1, "breakPoints": 1,
+        "digs": 2, "digOpportunities": 1, "digOpportunityDigs": 1, "digSuccessRateDisplay": "1.000", "concededAces": 1,
+        "blockAssists": 2, "blockSharesDisplay": "1.000", "firstAttackNoAttack": 2, "unknownHitterKills": 1, "receptionErrors": 2 }
+    },
+    "players": {
+      "home:h1": { "serveAces": 1, "serveErrors": 1, "pointsConceded": 1 },
+      "home:h2": { "attackErrors": 1, "pointsConceded": 0 },
+      "home:h4": { "digs": 1, "digDisputed": 1, "digOpportunities": 1, "digOpportunityDigs": 0, "digSuccessRateDisplay": "0.000" },
+      "away:a1": { "receptionErrors": 1, "pointsConceded": 1 },
+      "away:a2": { "receptionErrors": 1, "pointsConceded": 0 },
+      "away:a3": { "blockAssists": 1, "blockSharesDisplay": "0.500", "attackKills": 1 },
+      "away:a6": { "digs": 1, "digOpportunities": 0, "digSuccessRateDisplay": null },
+      "away:": { "attackKills": 1 }
+    },
+    "verifiedConceded": { "home:h1": 1, "away:a1": 1 },
+    "teamPointsConceded": { "s1": { "home": 3, "away": 2 } }
+  },
+  "Parity lineup": {
+    "scores": { "s1": [2, 3] },
+    "conflicts": { "s1": 1 },
+    "warnings": [
+      ["excessSubstitution", "s1", "r4"],
+      ["illegalReentry", "s1", "r4"],
+      ["liberoServe", "s1", "r1"],
+      ["liberoFrontRow", "s1", "r5"]
+    ],
+    "teams": {
+      "home": { "pointsConceded": 3, "digOpportunityDigs": 1, "digSuccessRateDisplay": "1.000" },
+      "away": { "pointsConceded": 2, "blockTouches": 1 }
+    },
+    "players": {
+      "home:h1": { "serveErrors": 1, "pointsConceded": 1 },
+      "home:h2": { "attackErrors": 1, "pointsConceded": 1 },
+      "home:h8": { "receptionErrors": 1, "pointsConceded": 1 },
+      "home:h5": { "setErrors": 1, "pointsConceded": 0 }
+    },
+    "verifiedConceded": { "home:h1": 1, "home:h2": 1, "home:h8": 1 },
+    "teamPointsConceded": { "s1": { "home": 3, "away": 2 } }
+  },
+  "Parity finish": {
+    "scores": { "s1": [2, 0], "s2": [3, 0], "s3": [5, 4] },
+    "conflicts": { "s1": 0, "s2": 0, "s3": 2 },
+    "warnings": [
+      ["setEndedEarly", "s1", null],
+      ["playAfterSetWon", "s2", "b3"]
+    ],
+    "teams": {
+      "home": { "pointsScored": 11, "pointsConceded": 4 },
+      "away": { "pointsScored": 4, "pointsConceded": 11 }
+    },
+    "players": {},
+    "verifiedConceded": {},
+    "teamPointsConceded": { "s3": { "home": 4, "away": 6 } }
+  }
+}

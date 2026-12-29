@@ -711,25 +711,23 @@ function collect(project: Project, query: StatsQuery): { players: PlayerStatRow[
     }
   }
   const teams = { home: blankTeam('home'), away: blankTeam('away') }
-  let partial = Boolean(query.setId && sets.length === 0)
+  const partial = Boolean(query.setId && sets.length === 0) || sets.some((set) =>
+    !set.complete || set.rallies.some((rally) => !rally.confirmed || (rally.winner !== 'home' && rally.winner !== 'away' && rally.winner !== 'replay')))
 
   for (const set of sets) {
-    if (!set.complete) partial = true
-    teams.home.homeSetters = [...(set.homeSetters ?? teams.home.homeSetters)]
-    teams.away.awaySetters = [...(set.awaySetters ?? teams.away.awaySetters)]
+    if (set.homeSetters?.length) teams.home.homeSetters = [...set.homeSetters]
+    if (set.awaySetters?.length) teams.away.awaySetters = [...set.awaySetters]
     for (const rally of set.rallies) {
       const state = rowFor(set, rally.id)
       if (!inRotation(state, rotationTeam, query.rotation)) {
         continue
       }
       if (!rally.confirmed) {
-        partial = true
         teams.home.unreviewedRallies += 1
         teams.away.unreviewedRallies += 1
         continue
       }
       if (rally.winner !== 'home' && rally.winner !== 'away') {
-        if (rally.winner !== 'replay') partial = true
         continue
       }
       scoreRally(rally, state, rally.winner, players, teams)
@@ -737,17 +735,28 @@ function collect(project: Project, query: StatsQuery): { players: PlayerStatRow[
   }
 
   const playerRows: PlayerStatRow[] = []
+  const listed = new Set<string>()
   for (const team of ['home', 'away'] as Side[]) {
     const roster = team === 'home' ? project.home.players : project.away.players
     for (const person of roster) {
       const row = players.get(playerKey(team, person.id))
       if (row) playerRows.push(finishPlayer(row))
+      listed.add(playerKey(team, person.id))
     }
     const unknown = players.get(playerKey(team, null))
     if (unknown?._unknown) {
       playerRows.push(finishPlayer(unknown))
     }
   }
+
+  // Contacts can name a player who has since left the roster. Keep their totals.
+  const extras = [...players.values()].filter((row) => row.playerId !== null && !listed.has(playerKey(row.team, row.playerId)))
+  extras.sort((a, b) => {
+    const left = `${a.team}:${a.playerId}`
+    const right = `${b.team}:${b.playerId}`
+    return left < right ? -1 : left > right ? 1 : 0
+  })
+  playerRows.push(...extras.map(finishPlayer))
 
   return {
     players: playerRows,
@@ -760,7 +769,7 @@ export function matchStats(project: Project, query: StatsQuery = {}): MatchStats
   const rotationTeam = query.rotationTeam ?? 'home'
   const rotation = query.rotation && query.rotation >= 1 && query.rotation <= 6 ? query.rotation : undefined
   const current = collect(project, { ...query, rotationTeam, rotation })
-  const rubric = project.rubricVersion && project.rubricVersion.trim() ? project.rubricVersion : 'club-1'
+  const rubric = project.rubricVersion || 'club-1'
   const rotationRows = [1, 2, 3, 4, 5, 6].map((value) => {
     const slice = collect(project, { setId: query.setId, rotationTeam, rotation: value })
     return { rotation: value, players: slice.players, teams: slice.teams }
