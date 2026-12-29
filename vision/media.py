@@ -106,13 +106,13 @@ def prepare(source, playback):
     return {"duration": float(duration), "fps": float(fps), "times": times}
 
 
-def suggest(source, times, duration, proposal=None):
+def suggest(source, times, duration, proposal=None, progress=None):
     """Return rally intervals in source seconds from a proposal or the local detector."""
     source = Path(source)
     times = [float(value) for value in times]
     duration = float(duration)
     if proposal is None:
-        detections = _detect_balls(source)
+        detections = _detect_balls(source, len(times), progress)
         return _intervals_from_detections(detections, times, duration)
     proposal = Path(proposal)
     suffix = proposal.suffix.lower()
@@ -123,8 +123,11 @@ def suggest(source, times, duration, proposal=None):
     raise ValueError("proposal must be a .json or .csv file")
 
 
-def render(source, output, intervals, before, after):
-    """Cut padded rally windows into one chronological reel with original audio."""
+def render(source, output, intervals, before, after, progress=None):
+    """Cut padded rally windows into one chronological reel with original audio.
+
+    progress(fraction) is called while frames are read. It may raise to stop.
+    """
     source = Path(source)
     output = Path(output)
     if not source.is_file():
@@ -154,6 +157,8 @@ def render(source, output, intervals, before, after):
         for frame in incoming.decode(video=0):
             stamp = times[frame_index] if frame_index < len(times) else _frame_seconds(frame, 0.0)
             frame_index += 1
+            if progress is not None:
+                progress(0.9 * min(1.0, frame_index / len(times)))
             clip = _clip_for_time(clips, stamp, duration)
             if clip is None:
                 continue
@@ -175,7 +180,7 @@ def render(source, output, intervals, before, after):
             container.mux(packet)
         if has_audio:
             incoming.seek(0)
-            _render_audio(incoming, container, sound, clips, duration)
+            _render_audio(incoming, container, sound, clips, duration, progress)
     if kept_frames == 0:
         raise ValueError("rendered reel has no frames")
     rally_ids = []
@@ -258,11 +263,13 @@ def _clip_for_time(clips, stamp, duration):
     return None
 
 
-def _render_audio(incoming, output, sound, clips, duration):
+def _render_audio(incoming, output, sound, clips, duration, progress=None):
     resampler = av.AudioResampler(format="fltp", layout="stereo", rate=48000)
     next_pts = 0
     origin = _stream_origin(incoming.streams.audio[0]) if incoming.streams.audio else 0.0
     for frame in incoming.decode(audio=0):
+        if progress is not None:
+            progress(0.95)
         converted = resampler.resample(frame)
         frames = converted if isinstance(converted, list) else [converted]
         stamp = _frame_seconds(frame, origin)
@@ -498,14 +505,19 @@ def _frame_seconds(frame, origin):
     return float(frame.pts * frame.time_base) - origin
 
 
-def _detect_balls(source):
+def _detect_balls(source, frame_count=0, progress=None):
     import analyze
 
     video = cv2.VideoCapture(str(source))
     try:
         if not video.isOpened():
             raise ValueError(f"could not read video {source}")
-        return list(analyze.track(video))
+        detections = []
+        for detection in analyze.track(video):
+            detections.append(detection)
+            if progress is not None and frame_count:
+                progress(0.95 * min(1.0, len(detections) / frame_count))
+        return detections
     finally:
         video.release()
 
