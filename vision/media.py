@@ -22,6 +22,11 @@ from clip_maker.tracker import Detection  # noqa: E402
 from vball import court  # noqa: E402
 
 _TIME_BASE = Fraction(1, 90000)
+# The playback copy reuses the source video only if a browser can seek it this quickly.
+_MAX_KEYFRAME_GAP = 6.0
+_COPY_PROFILES = {"Constrained Baseline", "Baseline", "Main", "High"}
+# Decoded at the start of a film to check the times listed in the file.
+_CHECK_FRAMES = 90
 _SAMPLE_SECONDS = 60.0
 _SAMPLE_FPS = 30
 _SAMPLE_WIDTH = 960
@@ -72,38 +77,103 @@ def make_sample(path):
 
 
 def prepare(source, playback):
-    """Write an H.264 playback copy and return source timing."""
+    """Write an H.264 playback copy and return source timing.
+
+    A source that browsers can already play keeps its video stream. Any other
+    source is encoded again.
+    """
     source = Path(source)
     playback = Path(playback)
     if not source.is_file():
         raise FileNotFoundError(source)
     playback.parent.mkdir(parents=True, exist_ok=True)
-    times, duration, fps, width, height, has_audio = _probe_video(source)
+    scan = _scan_video(source)
+    if scan["copy"] and _copy_playback(source, playback, scan):
+        times, duration, fps = scan["times"], scan["duration"], scan["fps"]
+    else:
+        times, duration, fps = _encode_playback(source, playback, scan)
+    return {"duration": float(duration), "fps": float(fps), "times": times}
+
+
+def _copy_playback(source, playback, scan):
+    """Copy the video packets. Return False if the copy moved any frame time."""
     with av.open(str(source)) as incoming, av.open(
         str(playback), mode="w", options={"movflags": "+faststart"}
     ) as output:
-        video = _add_video_stream(output, width, height, fps, _TIME_BASE)
-        sound = _add_audio_stream(output, 48000, "stereo") if has_audio else None
-        resampler = av.AudioResampler(format="fltp", layout="stereo", rate=48000) if has_audio else None
-        frame_index = 0
+        stream = incoming.streams.video[0]
+        video = output.add_stream_from_template(stream)
+        video.time_base = stream.time_base
+        sound = _add_audio_stream(output, 48000, "stereo") if scan["has_audio"] else None
+        shift = stream.start_time or 0
+        for packet in incoming.demux(stream):
+            if not packet.size:
+                continue
+            packet.pts -= shift
+            packet.dts -= shift
+            packet.stream = video
+            output.mux(packet)
+        if sound is not None:
+            incoming.seek(0)
+            resampler = av.AudioResampler(format="fltp", layout="stereo", rate=48000)
+            _transcode_audio(incoming, output, sound, resampler)
+    with av.open(str(playback)) as written:
+        stream = written.streams.video[0]
+        # A browser shows these times as they are, so no start offset is subtracted.
+        stamps = sorted(
+            float(packet.pts * packet.time_base) for packet in written.demux(stream) if packet.size
+        )
+    return len(stamps) == len(scan["times"]) and bool(np.allclose(stamps, scan["times"], rtol=0, atol=1e-6))
+
+
+def _encode_playback(source, playback, scan):
+    """Decode once, encode H.264 and take each frame time from the decoder."""
+    width, height = scan["width"], scan["height"]
+    times = []
+    last_duration = None
+    with av.open(str(source)) as incoming, av.open(
+        str(playback), mode="w", options={"movflags": "+faststart"}
+    ) as output:
+        stream = incoming.streams.video[0]
+        stream.codec_context.thread_type = "AUTO"
+        origin = _stream_origin(stream)
+        video = _add_video_stream(output, width, height, scan["fps"], _TIME_BASE)
+        sound = _add_audio_stream(output, 48000, "stereo") if scan["has_audio"] else None
         for frame in incoming.decode(video=0):
-            if frame_index >= len(times):
-                break
-            image = frame.to_ndarray(format="bgr24")
-            if image.shape[1] != width or image.shape[0] != height:
-                image = cv2.resize(image, (width, height))
-            encoded = av.VideoFrame.from_ndarray(image, format="bgr24")
-            encoded.pts = int(round(times[frame_index] / float(_TIME_BASE)))
+            times.append(_frame_seconds(frame, origin))
+            if frame.duration:
+                last_duration = float(frame.duration * frame.time_base)
+            encoded = _output_frame(frame, width, height)
+            encoded.pts = int(round(times[-1] / float(_TIME_BASE)))
             encoded.time_base = _TIME_BASE
             for packet in video.encode(encoded):
                 output.mux(packet)
-            frame_index += 1
+        if not times:
+            raise ValueError(f"no readable frames in {source}")
         for packet in video.encode():
             output.mux(packet)
-        if has_audio:
+        if sound is not None:
             incoming.seek(0)
+            resampler = av.AudioResampler(format="fltp", layout="stereo", rate=48000)
             _transcode_audio(incoming, output, sound, resampler)
-    return {"duration": float(duration), "fps": float(fps), "times": times}
+        duration, fps = _timing(times, last_duration, stream, incoming)
+    return times, duration, fps
+
+
+def _output_frame(frame, width, height):
+    """Return the decoded frame upright, at the output size, ready to encode."""
+    turns = frame.rotation // 90 % 4
+    if not turns and frame.format.name == "yuv420p" and (frame.width, frame.height) == (width, height):
+        # The encoder would otherwise repeat the source's frame types and durations.
+        frame.pict_type = av.video.frame.PictureType.NONE
+        frame.duration = 0
+        return frame
+    image = frame.to_ndarray(format="bgr24")
+    if turns:
+        # Phones store a sideways picture and ask the player to turn it.
+        image = np.ascontiguousarray(np.rot90(image, turns))
+    if image.shape[1] != width or image.shape[0] != height:
+        image = cv2.resize(image, (width, height))
+    return av.VideoFrame.from_ndarray(image, format="bgr24")
 
 
 def suggest(source, times, duration, proposal=None, progress=None):
@@ -152,20 +222,20 @@ def render(source, output, intervals, before, after, progress=None):
     ) as container:
         video = _add_video_stream(container, width, height, fps, _TIME_BASE)
         sound = _add_audio_stream(container, 48000, "stereo") if has_audio else None
+        stream = incoming.streams.video[0]
+        stream.codec_context.thread_type = "AUTO"
+        origin = _stream_origin(stream)
         frame_index = 0
         last_output_tick = -1
         for frame in incoming.decode(video=0):
-            stamp = times[frame_index] if frame_index < len(times) else _frame_seconds(frame, 0.0)
+            stamp = _frame_seconds(frame, origin)
             frame_index += 1
             if progress is not None:
                 progress(0.9 * min(1.0, frame_index / len(times)))
             clip = _clip_for_time(clips, stamp, duration)
             if clip is None:
                 continue
-            image = frame.to_ndarray(format="bgr24")
-            if image.shape[1] != width or image.shape[0] != height:
-                image = cv2.resize(image, (width, height))
-            encoded = av.VideoFrame.from_ndarray(image, format="bgr24")
+            encoded = _output_frame(frame, width, height)
             source_tick = int(round(stamp / float(_TIME_BASE)))
             output_tick = clip["outputStartTick"] + max(0, source_tick - clip["startTick"])
             if output_tick <= last_output_tick:
@@ -335,6 +405,8 @@ def _add_video_stream(output, width, height, fps, time_base):
     stream.codec_context.time_base = time_base
     stream.time_base = time_base
     stream.codec_context.options = {"crf": "23", "preset": "veryfast"}
+    # PyAV splits each frame between threads by default, which is about three times slower at 1080p.
+    stream.codec_context.thread_type = "FRAME"
     return stream
 
 
@@ -347,35 +419,165 @@ def _add_audio_stream(output, rate, layout):
 
 
 def _probe_video(source):
+    """Return frame times, duration, fps, even output size and whether there is audio."""
+    scan = _scan_video(source)
+    times, duration, fps = scan["times"], scan["duration"], scan["fps"]
+    if not scan["exact"]:
+        times, duration, fps = _decode_timing(source)
+    return times, duration, fps, scan["width"], scan["height"], scan["has_audio"]
+
+
+def _decode_timing(source):
+    with av.open(str(source)) as container:
+        stream = container.streams.video[0]
+        stream.codec_context.thread_type = "AUTO"
+        origin = _stream_origin(stream)
+        times = []
+        last_duration = None
+        for frame in container.decode(video=0):
+            times.append(_frame_seconds(frame, origin))
+            if frame.duration:
+                last_duration = float(frame.duration * frame.time_base)
+        if not times:
+            raise ValueError(f"no readable frames in {source}")
+        duration, fps = _timing(times, last_duration, stream, container)
+    return times, duration, fps
+
+
+def _timing(times, last_duration, stream, container):
+    fps = _average_fps(times, stream)
+    if last_duration is None:
+        last_duration = 1.0 / fps if fps > 0 else 0.0
+    duration = times[-1] + last_duration
+    if container.duration:
+        duration = max(duration, float(container.duration) / 1_000_000)
+    return duration, fps
+
+
+def _scan_video(source):
+    """List frame times from the file's packets without decoding the whole film.
+
+    "exact" is True when these are the times a full decode gives. It stays False
+    for anything unusual. "copy" is True when the playback copy can also keep the
+    source video stream.
+    """
     with av.open(str(source)) as container:
         if not container.streams.video:
             raise ValueError(f"no video stream in {source}")
         stream = container.streams.video[0]
+        codec = stream.codec_context
+        extradata = bytes(codec.extradata or b"")
+        # Only H.264 in MP4 or MOV stores one whole frame in each packet in a way we can check.
+        exact = "mp4" in container.format.name and codec.name == "h264" and extradata[:1] == b"\x01"
+        stamps, keys, durations = [], [], {}
+        last_dts = None
+        for packet in container.demux(stream):
+            if not packet.size:
+                continue
+            if packet.pts is None or packet.dts is None:
+                exact = False
+                continue
+            if packet.is_discard or packet.is_corrupt or (last_dts is not None and packet.dts <= last_dts):
+                exact = False
+            last_dts = packet.dts
+            stamps.append(packet.pts)
+            durations[packet.pts] = packet.duration
+            if packet.is_keyframe:
+                keys.append(packet.pts)
+            if exact:
+                picture = _h264_picture(bytes(packet), extradata)
+                # The first packet must be a clean starting point.
+                exact = picture is not None and (len(stamps) > 1 or picture == 5)
+        stamps.sort()
+        exact = exact and bool(keys) and keys[0] == stamps[0] and len(durations) == len(stamps)
         origin = _stream_origin(stream)
-        times = []
-        width = int(stream.codec_context.width)
-        height = int(stream.codec_context.height)
-        last_duration = None
+        times = [float(pts * stream.time_base) - origin for pts in stamps]
+        last_duration = next((durations[pts] for pts in reversed(stamps) if durations[pts]), None)
+        if last_duration is not None:
+            last_duration = float(last_duration * stream.time_base)
+        duration, fps = _timing(times or [0.0], last_duration, stream, container)
+        has_audio = bool(container.streams.audio)
+        time_base = stream.time_base
+        aspect = stream.sample_aspect_ratio
+        browser_codec = codec.codec_tag == "avc1" and codec.profile in _COPY_PROFILES
+
+    with av.open(str(source)) as container:
+        stream = container.streams.video[0]
+        stream.codec_context.thread_type = "AUTO"
+        head = []
+        first = None
         for frame in container.decode(video=0):
-            times.append(_frame_seconds(frame, origin))
-            duration_ticks = getattr(frame, "duration", None) or 0
-            if duration_ticks:
-                last_duration = float(duration_ticks * frame.time_base)
-            width = frame.width
-            height = frame.height
-        if not times:
+            first = first or (frame.width, frame.height, frame.format.name, frame.rotation)
+            head.append(_frame_seconds(frame, origin))
+            if not exact or len(head) >= _CHECK_FRAMES:
+                break
+        if first is None:
             raise ValueError(f"no readable frames in {source}")
-        fps = _average_fps(times, stream)
-        if last_duration is None:
-            last_duration = 1.0 / fps if fps > 0 else 0.0
-        duration = times[-1] + last_duration
-        if container.duration:
-            container_duration = float(container.duration) / 1_000_000
-            if container_duration > duration:
-                duration = container_duration
-        width -= width % 2
-        height -= height % 2
-        return times, duration, fps, width, height, bool(container.streams.audio)
+    exact = exact and head == times[: len(head)] and _tail_matches(source, stamps, keys[-1], origin)
+
+    width, height, pixels, rotation = first
+    if rotation % 180:
+        width, height = height, width
+    gaps = [float((b - a) * time_base) for a, b in zip(keys, [*keys[1:], *stamps[-1:]])]
+    copy = (
+        exact
+        and browser_codec
+        and pixels == "yuv420p"
+        and not rotation
+        and width % 2 == 0
+        and height % 2 == 0
+        and aspect in (None, 0, 1)
+        and times[0] == 0
+        and max(gaps) <= _MAX_KEYFRAME_GAP
+    )
+    return {
+        "exact": exact,
+        "copy": copy,
+        "times": times,
+        "duration": duration,
+        "fps": fps,
+        "width": width - width % 2,
+        "height": height - height % 2,
+        "has_audio": has_audio,
+    }
+
+
+def _tail_matches(source, stamps, last_key, origin):
+    """Decode from the last keyframe to catch a damaged or cut off ending."""
+    with av.open(str(source)) as container:
+        stream = container.streams.video[0]
+        stream.codec_context.thread_type = "AUTO"
+        container.seek(last_key, stream=stream)
+        decoded = [
+            _frame_seconds(frame, origin)
+            for frame in container.decode(video=0)
+            if frame.pts is not None and frame.pts >= last_key
+        ]
+        return decoded == [float(pts * stream.time_base) - origin for pts in stamps if pts >= last_key]
+
+
+def _h264_picture(data, extradata):
+    """Return the slice type of a packet that holds exactly one frame, or None.
+
+    The result is 5 for an IDR frame and 1 otherwise. A new parameter set in the
+    stream also gives None, because the picture format may change there.
+    """
+    prefix = (extradata[4] & 3) + 1
+    at = 0
+    pictures = []
+    while at + prefix < len(data):
+        size = int.from_bytes(data[at : at + prefix], "big")
+        at += prefix
+        if not size or at + size > len(data):
+            return None
+        kind = data[at] & 31
+        # The top bit after the header is set on the first slice of a picture.
+        if kind in (1, 5) and size > 1 and data[at + 1] & 0x80:
+            pictures.append(kind)
+        if kind in (7, 8) and data[at : at + size] not in extradata:
+            return None
+        at += size
+    return pictures[0] if at == len(data) and len(pictures) == 1 else None
 
 
 def _transcode_audio(incoming, output, sound, resampler):
