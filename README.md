@@ -36,7 +36,7 @@ Match data lives in `data/` by default. To try the sample again, start the serve
 ## Features
 
 * The [court report](docs/OFFICER.md#read-the-court) draws each path from a hit to the next contact, with filters by team, skill and rotation. The [CSV export](docs/OFFICER.md#export-a-csv-report) carries the same totals.
-* [Camera calibration](docs/OFFICER.md#calibrate-the-camera) turns four marked floor corners into court positions, and check points show the error in metres.
+* [Camera calibration](docs/OFFICER.md#calibrate-the-camera) turns marked floor corners or court lines into court positions, and check points show the error in metres.
 * The [export library](docs/OFFICER.md#build-and-keep-reels) saves a named filter and renders its matching plays as a reel. A reel is marked out of date when one of its plays changes.
 * [Suggestion review](docs/TRACKING.md#saved-suggestions) keeps suggested plays in a queue until a reviewer accepts, edits or rejects each one. An accepted play has no outcome until a reviewer picks one.
 * [Season measures](docs/SEASON.md#team-and-player-measures) combine several tournament matches. Each rate divides summed counts, and an empty denominator shows as not available.
