@@ -93,6 +93,44 @@ disputed?: boolean
 
 `participants` is a list of player IDs. Extra contact keys stay on save.
 
+## Camera calibration
+
+A set can carry `calibrations?: Calibration[]`. Each one applies from `start` seconds of film until the next one starts.
+
+```
+{
+  id: string,
+  start: number,
+  corners: [[x, y], [x, y], [x, y], [x, y]],
+  width: number,
+  height: number,
+  version: number,
+  checks?: [{ pixel: [x, y], court: {x, y}, name?: string }],
+  error?: { pixels: number, metres: number } | null
+}
+```
+
+Corners are source film pixels in near left, near right, far right, far left order. They map to (0, 0), (9, 0), (9, 18) and (0, 18). `width` and `height` are the film's picture size. `error` is the average over the check points and is null without them. `version` rises when the corners or picture size change.
+
+The server rejects repeated corners, three corners in a line, corners out of order, numbers that are not finite, duplicate calibration ids in a set and a start time outside the film.
+
+A contact can carry `originSource`, `endSource` and `ballSource`:
+
+```
+{
+  pixel: [x, y] | null,
+  time: number,
+  pointType: "floor" | "takeoff" | "ball",
+  from: "videoClick" | "courtClick",
+  calibrationId: string | null,
+  calibrationVersion: number | null,
+  review: "placed" | "needsReview" | "kept",
+  keptFor?: { id: string, version: number } | null
+}
+```
+
+A point with `estimated: true` is a takeoff estimate. `ballSource` holds the pixel of a ball in the air. The app never maps it onto the floor. `review` becomes `needsReview` when the calibration covering that film time is no longer the one that produced the point. The coordinate stays as saved until a reviewer recomputes it. `keptFor` names the calibration the reviewer saw when choosing Keep.
+
 ## Match report
 
 `GET /api/match-report` covers the full match. Optional query fields:

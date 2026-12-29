@@ -23,7 +23,6 @@ import {
   patchCorrection,
   patchMember,
   patchPolicy,
-  postCalibrate,
   postCorrection,
   postPlaylist,
   postReel,
@@ -47,7 +46,7 @@ import {
   LOCAL_SESSION,
   needsClubLogin,
 } from './domain/access.ts'
-import { calibratePoint, fromDisplayPoint, resolvedEnd, type CourtView } from './domain/court.ts'
+import { fromDisplayPoint, resolvedEnd, type CourtView } from './domain/court.ts'
 import { matchingRallies, saveFilter, uniqueRallyIntervals, type FilterCriteria } from './domain/filters.ts'
 import { matchStats, type MatchStats } from './domain/matchStats.ts'
 import {
@@ -83,6 +82,10 @@ import type { ClubSummary, Correction, HistoryRevision, MatchReport, MatchSet, M
 import { BulkReviewPanel } from './ui/BulkReviewPanel.tsx'
 import { ExportsPanel } from './ui/ExportsPanel.tsx'
 import { ClubAdminPanel, ClubLoginScreen, ClubSetupPanel } from './ui/ClubScreens.tsx'
+import { courtClickPatch } from './domain/calibration.ts'
+import { CalibrationOverlay } from './ui/CalibrationOverlay.tsx'
+import { CalibrationPanel } from './ui/CalibrationPanel.tsx'
+import { useCalibration } from './ui/useCalibration.ts'
 import { CourtDiagram, pathsForSet } from './ui/CourtDiagram.tsx'
 import { HistoryPanel } from './ui/HistoryPanel.tsx'
 import { localOrRemoteStats, MatchStatsPanel } from './ui/MatchStatsPanel.tsx'
@@ -195,6 +198,21 @@ export default function App() {
   const currentContact = currentRally?.contacts.find((contact) => contact.id === contactId) ?? null
   const scored = currentSet ? scoreSet(currentSet) : null
   const times = currentSet?.videoId ? timesByVideo[currentSet.videoId] ?? [] : []
+  const calibration = useCalibration({
+    set: currentSet,
+    rally: currentRally,
+    contact: currentContact,
+    time: playhead,
+    canEdit,
+    videoRef,
+    corners,
+    setCorners,
+    marking: calibrating,
+    setMarking: setCalibrating,
+    onChange: mutateSet,
+    onStatus: setStatus,
+    onError: setError,
+  })
 
   useEffect(() => {
     let cancelled = false
@@ -790,30 +808,8 @@ export default function App() {
     if (!project || !currentSet || !currentRally || !currentContact) return
     if (!canEditProject(sessionRef.current)) return
     const point = fromDisplayPoint(display, currentRowNear(), courtView)
-    const patch = placeEnd ? { end: point } : { origin: point }
+    const patch = courtClickPatch(currentContact, placeEnd ? 'end' : 'origin', point)
     mutateSet(updateContact(currentSet, currentRally.id, currentContact.id, patch))
-  }
-
-  async function onVideoClick(event: React.MouseEvent<HTMLDivElement>) {
-    if (!calibrating || !videoRef.current) return
-    const rect = videoRef.current.getBoundingClientRect()
-    const point: [number, number] = [event.clientX - rect.left, event.clientY - rect.top]
-    if (corners.length < 4) {
-      setCorners((current) => [...current, point])
-      return
-    }
-    try {
-      const mapped = source === 'api' ? await postCalibrate(corners, point) : calibratePoint(corners, point)
-      placeCourtPoint(mapped)
-      setStatus(`Mapped click to ${mapped.x.toFixed(2)}, ${mapped.y.toFixed(2)}`)
-    } catch {
-      try {
-        const mapped = calibratePoint(corners, point)
-        placeCourtPoint(mapped)
-      } catch {
-        setError('Those four corners could not be mapped. Click the near left, near right, far right and far left again.')
-      }
-    }
   }
 
   async function restoreFile(file: File) {
@@ -1141,7 +1137,7 @@ export default function App() {
           </aside>
 
           <section className="stage">
-            <div className="video-wrap" onClick={(event) => void onVideoClick(event)}>
+            <div className="video-wrap" onClick={calibration.onVideoClick}>
               {currentSet.videoId ? (
                 <video
                   ref={videoRef}
@@ -1159,6 +1155,7 @@ export default function App() {
                 </div>
               )}
               {calibrating ? <div className="corners" aria-hidden="true" /> : null}
+              {currentSet.videoId ? <CalibrationOverlay key={currentSet.videoId} control={calibration} videoRef={videoRef} /> : null}
             </div>
             <div className="transport">
               <button onClick={togglePlay}>{playing ? 'Pause' : 'Play'}</button>
@@ -1371,6 +1368,15 @@ export default function App() {
                 <p className="hint">Accepting a note does not rewrite the project. Save the actual edit after you review the film.</p>
               </div>
             ) : null}
+            <CalibrationPanel
+              control={calibration}
+              onChange={mutateSet}
+              onOpen={(nextRallyId, nextContactId, time) => {
+                setContactId(nextContactId)
+                setPlaying(false)
+                seek(time, nextRallyId)
+              }}
+            />
           </aside>
         </div>
       ) : null}
