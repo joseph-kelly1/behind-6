@@ -192,3 +192,36 @@ describe('relinking a set to other film', () => {
     expect(activeCalibration(relinkVideo(set, 'film-a', 60, 30), 2)).not.toBeNull()
   })
 })
+
+describe('the source of a linked end', () => {
+  it('names the click that produced the copied point, also after unlinking', () => {
+    let set = firstSet()
+    const rally = set.rallies[0]!
+    const [from, to] = [rally.contacts[0]!, rally.contacts[1]!]
+    const click = (contactId: string, endpoint: 'origin' | 'end', time: number, pixel: Pixel) => {
+      const patch = videoClickPatch({ endpoint, pointType: 'floor', pixel, time, calibration: activeCalibration(set, time)! })
+      set = updateContact(set, rally.id, contactId, patch!)
+    }
+    set = updateContact(set, rally.id, from.id, { nextId: null })
+    click(from.id, 'end', 2, [480, 300])
+    click(to.id, 'origin', 3, [600, 400])
+    set = updateContact(set, rally.id, from.id, { nextId: to.id })
+    set = updateContact(set, rally.id, from.id, { nextId: null })
+    const after = set.rallies[0]!.contacts.find((item) => item.id === from.id)!
+    const next = set.rallies[0]!.contacts.find((item) => item.id === to.id)!
+    expect(after.end).toEqual(next.origin)
+    expect(after.endSource).toEqual(next.originSource)
+  })
+
+  it('records no source when the copied point has none', () => {
+    let set = firstSet()
+    const rally = set.rallies[0]!
+    const [from, to] = [rally.contacts[0]!, rally.contacts[1]!]
+    set = updateContact(set, rally.id, from.id, { nextId: null })
+    const patch = videoClickPatch({ endpoint: 'end', pointType: 'floor', pixel: [480, 300], time: 2, calibration: activeCalibration(set, 2)! })
+    set = updateContact(set, rally.id, from.id, patch!)
+    set = updateContact(set, rally.id, to.id, { origin: { x: 1, y: 2 }, originSource: undefined })
+    set = updateContact(set, rally.id, from.id, { nextId: to.id })
+    expect(set.rallies[0]!.contacts.find((item) => item.id === from.id)!.endSource).toBeNull()
+  })
+})

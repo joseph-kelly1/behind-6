@@ -40,7 +40,11 @@ export function syncLinkedEnds(contacts: Contact[]): Contact[] {
     if (!next?.origin) {
       return contact
     }
-    return { ...contact, end: next.origin }
+    // The copied point keeps its own record, so it stays right after the link is removed.
+    const endSource = next.originSource ?? null
+    return (contact.endSource ?? null) === endSource
+      ? { ...contact, end: next.origin }
+      : { ...contact, end: next.origin, endSource }
   })
 }
 
