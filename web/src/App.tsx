@@ -129,6 +129,12 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable
 }
 
+function sideName(project: Project, side: string): string {
+  if (side === 'home') return project.home.name
+  if (side === 'away') return project.away.name
+  return side
+}
+
 function isControlTarget(target: EventTarget | null): boolean {
   return target instanceof Element && target.matches('button, a[href], summary, select, input, textarea, [role=button]')
 }
@@ -1134,7 +1140,7 @@ export default function App() {
               <div><small>{project.away.name}</small><strong>{awayScore}</strong></div>
             </div>
             <p className="hint">
-              Serving {currentRow?.server ?? currentSet.firstServer}
+              Serving {sideName(project, currentRow?.server ?? currentSet.firstServer)}
               {serverId ? ` · ${playerLabel(project, currentRow?.server ?? currentSet.firstServer, serverId)}` : ''}
               {` · ${project.home.name} rotation ${currentRow?.homeRotation ?? currentSet.homeRotation} · ${project.away.name} rotation ${currentRow?.awayRotation ?? currentSet.awayRotation}`}
               {` · ${rallyNear === 'home' ? project.home.name : project.away.name} near`}
@@ -1492,10 +1498,10 @@ export default function App() {
                   <tr key={row.rallyId}>
                     <td><button onClick={() => rally && selectRally(rally)}>{index + 1}</button></td>
                     <td>{row.homeScore} to {row.awayScore}</td>
-                    <td>{row.server}</td>
+                    <td>{sideName(project, row.server)}</td>
                     <td>{row.homeRotation}</td>
                     <td>{row.awayRotation}</td>
-                    <td>{rally?.winner ?? ''}</td>
+                    <td>{rally?.winner ? sideName(project, rally.winner) : ''}</td>
                   </tr>
                 )
               })}
