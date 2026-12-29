@@ -38,7 +38,7 @@ Grades 2 and 3 are positive receptions. The positive rate and the average grade 
 
 - A dig is a contact with skill `dig`. A reception is a contact with skill `reception`. The scorer counts each skill in its own function. A dig never carries a grade and never adds to reception counts.
 - A dig counts as a success when its outcome is `dig` or `play`, or when `controlled` is true. A dig with outcome `error` or `miss` is a dig miss. A reception with outcome `error` or grade 0 is a reception error. A dig error does not count as a reception error.
-- The success rate divides by dig opportunities, which are digs with `opportunity` true. A disputed dig stays out of that denominator. See [Player row](../scoring/match_stats.md#player-row).
+- The success rate divides successful digs on dig opportunities by the dig opportunities. A dig opportunity is a dig with `opportunity` true. A disputed dig stays out of both numbers. A successful dig with no assigned opportunity counts in digs and stays out of the rate. See [Player row](../scoring/match_stats.md#player-row).
 - The scorer has no free ball skill. Neither the spec nor the code says whether a free ball is a reception, a dig or neither. The club must decide that and record the decision in a new rubric version. Until then, this rubric does not assign a free ball to either skill.
 
 ## Assists
@@ -61,13 +61,15 @@ The scorer does not define when a block is solo or assisted. It reads the value 
 
 ## Kills off the block
 
-A block contact with outcome `kill` is a kill off the block. If that contact is the last contact in a rally, the rally cause is `block` when the rally has no stored `cause`. The team that lost the point gets one `concededScoringBlocks`, and the rally counts under `pointsByCause` as `block`. Source: `_point_cause` and `_score_rally` in `match_stats.py`, and [Outcome conventions](../scoring/match_stats.md#outcome-conventions-for-the-ui) for the optional `cause` field.
+A block contact with outcome `kill` is a kill off the block. If that contact is the last contact in a rally, the rally cause is `block` when the rally has no stored `cause`. The team that lost the point gets one `concededScoringBlocks`, and the rally counts under `pointsByCause` as `block`. Source: `terminal_point` and `_score_rally` in `match_stats.py`, and [Outcome conventions](../scoring/match_stats.md#outcome-conventions-for-the-ui) for the optional `cause` field.
 
 The blocking team's front row table counts opponent attack kills and errors in the same rally. That table does not check whether the attack came off the block. The block contact itself adds to the player only through `blockCredit`.
 
 ## Point causes
 
-A rally can store one `cause`. The allowed values are `kill`, `ace`, `block`, `attackError`, `serveError`, `receptionError`, `blockError`, `otherError` and `unknown`. Without a stored cause, the scorer reads the last contact. It uses that contact only when the contact already stores an outcome. Otherwise the cause is `unknown`.
+A rally can store one `cause`. The allowed values are `kill`, `ace`, `block`, `attackError`, `serveError`, `receptionError`, `blockError`, `otherError` and `unknown`. Without a stored cause, the scorer reads the end of the rally. It uses a contact only when the contact already stores an outcome. Otherwise the cause is `unknown`.
+
+One point has one cause. At most one player concedes it. An ace, a kill or a scoring block concedes no player point. When a team makes two errors in a row, only the first counts. See [Terminal point](../scoring/match_stats.md#terminal-point).
 
 ## Unknowns and empty denominators
 
@@ -83,6 +85,5 @@ A rally can store one `cause`. The allowed values are `kill`, `ace`, `block`, `a
 
 These gaps come from reading the code and the spec. They are open.
 
-- A successful dig with `opportunity` unset still adds to digs, but not to dig opportunities. The success rate can then go above 1. In a check on the fixture match, changing one dig to an unset opportunity moved the home success rate from 1.0 to 1.04.
-- The code adds to digs even when the dig is disputed. The success rate divides only by dig opportunities, so the same overcount can happen.
+- The digs total includes disputed digs and digs with no assigned opportunity. The success rate leaves both out.
 - The free ball skill and the solo or assisted block definitions are not set. See the sections above.

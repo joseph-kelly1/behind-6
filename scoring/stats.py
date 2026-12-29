@@ -8,6 +8,8 @@ Unknown credited contacts roll into a null player row for that team.
 
 from __future__ import annotations
 
+from scoring.match_stats import terminal_point
+
 STAT_KEYS = ("attacks", "kills", "errors", "digs", "aces", "pointsConceded")
 
 
@@ -34,6 +36,9 @@ def verified_stats(project: dict, set_id: str | None = None) -> list[dict]:
             winner = rally.get("winner")
             if winner == "replay":
                 continue
+            fault = None
+            if winner in ("home", "away"):
+                _, fault = terminal_point(rally, "away" if winner == "home" else "home")
             for contact in rally.get("contacts") or []:
                 team = contact.get("team")
                 if team not in ("home", "away"):
@@ -57,11 +62,7 @@ def verified_stats(project: dict, set_id: str | None = None) -> list[dict]:
                     line["aces"] += 1
                 elif skill == "dig" and outcome in ("dig", "play", ""):
                     line["digs"] += 1
-                if (
-                    winner in ("home", "away")
-                    and winner != team
-                    and outcome == "error"
-                ):
+                if contact is fault:
                     line["pointsConceded"] += 1
 
     for team in unknown_teams:

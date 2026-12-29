@@ -78,6 +78,22 @@ Optional contact fields:
 
 Optional rally field `cause` is the single terminal point cause. Allowed values: `kill`, `ace`, `block`, `attackError`, `serveError`, `receptionError`, `blockError`, `otherError`, `unknown`. When `cause` is missing, the scorer uses the last contact only if that contact already stores a scoring outcome. It never infers an ace, assist or miss from contact order.
 
+## Terminal point
+
+`scoring.match_stats.terminal_point(rally, loser)` picks the point cause and the one contact that concedes the point. The team rows, the player `pointsConceded` and `scoring.stats.verified_stats` all use it.
+
+With a stored `cause`:
+
+- `kill`, `ace`, `block` and `unknown` concede no player point. The receiver of an ace gets a reception error and no conceded point. A defender who misses a kill gets no conceded point.
+- `attackError`, `serveError`, `receptionError` and `blockError` concede the point to the last error of that skill by the losing team. A reception graded 0 and a block with `blockCredit` `error` count as errors here.
+- `otherError` concedes the point to the last set or dig error of the losing team.
+
+Without a stored `cause`:
+
+- The scorer looks at the errors at the end of the rally, made by the losing team with no other contact between them. Only the first of these successive faults counts. It sets the cause and concedes the point.
+- If the contact before those errors is the winning team's stored ace, kill or scoring block, that is the cause and no player concedes.
+- If the last contact is not an error by the losing team, it decides the cause as above and no player concedes.
+
 ## Pre rally state
 
 Call `scoring.rotations.walk_set` for score, server and rotation before each rally. Pass the project when that helper accepts it. When walk rows include `homeLineup`, `awayLineup`, `near` and `serverPlayerId`, those values are used. Until that walk lands, match stats fills the same four fields from the starting six slots, `set.near` and `set.firstServer`.
@@ -108,7 +124,7 @@ Rotation breakdown lists sort from `1` through `6`.
   receptionPositive, receptionPositiveRate, receptionAverageGrade,
   receptionPositiveRateDisplay, receptionAverageGradeDisplay,
   setAttempts, setAssists, setErrors, setPlays,
-  digs, controlledDigs, digMisses, digOpportunities, digUnknownOpportunities, digDisputed,
+  digs, controlledDigs, digMisses, digOpportunities, digOpportunityDigs, digUnknownOpportunities, digDisputed,
   digSuccessRate, digSuccessRateDisplay,
   blockSolos, blockAssists, blockTouches, blockDeflections, blockErrors, blockShares,
   blockSharesDisplay,
@@ -123,11 +139,11 @@ Serve in rate is serves that were not errors, divided by serve attempts with a s
 
 Reception positive rate is graded receptions at 2 or 3 divided by graded receptions. Average grade uses the same graded receptions.
 
-A dig counts when the skill is `dig` and the outcome is `dig` or `play`, or when `controlled` is true. A controlled dig also requires `controlled` true. Dig success rate is successful digs divided by reviewer assigned opportunities (`opportunity` true). Disputed digs stay in `digDisputed` and out of the success denominator.
+A dig counts when the skill is `dig` and the outcome is `dig` or `play`, or when `controlled` is true. A controlled dig also requires `controlled` true. Dig success rate is `digOpportunityDigs` divided by `digOpportunities`. `digOpportunities` counts digs the reviewer marked `opportunity` true. `digOpportunityDigs` counts the successful ones among them. Disputed digs stay in `digDisputed` and out of both numbers. `digs` counts every successful dig, so it can be larger than the numerator. The rate cannot exceed 1.
 
 Block shares equal solo blocks plus half of block assists. Touches, deflections and errors do not add shares.
 
-`pointsConceded` counts confirmed opponent wins whose terminal cause is this player's stored error.
+`pointsConceded` counts confirmed opponent wins whose terminal cause is this player's stored error. One rally concedes at most one point to one contact. See [Terminal point](#terminal-point).
 
 ## Team row
 
@@ -144,7 +160,7 @@ Block shares equal solo blocks plus half of block assists. Touches, deflections 
   receptionPositive, receptionPositiveRate, receptionAverageGrade,
   receptionPositiveRateDisplay, receptionAverageGradeDisplay,
   setAttempts, setAssists, setErrors, setPlays,
-  digs, controlledDigs, digMisses, digOpportunities, digUnknownOpportunities, digDisputed,
+  digs, controlledDigs, digMisses, digOpportunities, digOpportunityDigs, digUnknownOpportunities, digDisputed,
   digSuccessRate, digSuccessRateDisplay,
   blockSolos, blockAssists, blockTouches, blockDeflections, blockErrors, blockShares,
   blockSharesDisplay,

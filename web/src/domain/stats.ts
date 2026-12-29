@@ -1,5 +1,6 @@
 import type { MatchSet, Project, Side, StatLine } from '../schema.ts'
-import { scoreSet } from './score.ts'
+import { terminalPoint } from './matchStats.ts'
+import { otherSide, scoreSet } from './score.ts'
 
 function emptyLine(team: Side, playerId: string | null): StatLine {
   return {
@@ -51,6 +52,7 @@ export function verifiedStats(project: Project, setId?: string): StatLine[] {
       if (!rally.confirmed || rally.winner === 'replay') {
         continue
       }
+      const fault = rally.winner ? terminalPoint(rally, otherSide(rally.winner)).fault : null
       for (const contact of rally.contacts) {
         if (contact.playerId === null) {
           unknownTeams.add(contact.team)
@@ -71,11 +73,7 @@ export function verifiedStats(project: Project, setId?: string): StatLine[] {
         if (contact.skill === 'dig' && isDigCredit(contact.outcome)) {
           row.digs += 1
         }
-        if (
-          contact.outcome === 'error' &&
-          (rally.winner === 'home' || rally.winner === 'away') &&
-          rally.winner !== contact.team
-        ) {
+        if (contact === fault) {
           row.pointsConceded += 1
         }
       }
