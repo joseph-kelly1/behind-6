@@ -32,6 +32,16 @@ Open [the trial](http://127.0.0.1:8765) in a fresh browser profile. The server b
 
 Stop each server with Control+C. A trial folder can contain private material if you restore a real backup into it.
 
+## Add the player models
+
+Player tracking needs three model files, about 40 MB. Download them once, while the computer is online. Everything else works without them.
+
+```sh
+.venv/bin/python -m vision.models
+```
+
+See [Player positions](POSITIONS.md) for how to use them. The container image already holds them.
+
 ## Rehearse a handoff
 
 Run the [automated handoff drill](../e2e/handoff-README.md) on the installed app before moving a club. The drill creates two temporary clubs. It transfers a generated MP4, a match with edit history and two season entries. It checks the entire playback file again after restarting the destination app. It also checks that the receiving club keeps its members and permissions.

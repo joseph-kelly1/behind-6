@@ -38,11 +38,28 @@ For a player the film does not show at the serve, often the server behind the ca
 
 * It tracks one team, the one on the camera's side of the net.
 * The camera may turn but must not move. A moved camera needs a new calibration.
-* A player hidden behind a teammate at the serve can leave that teammate, or somebody else, with the wrong name. Check the names on the film.
+* A player hidden behind a teammate keeps the last place the app saw in the 1.6 seconds before the serve. If the app did not see them then, names from the rotation alone read "Check this".
+* When your team serves, the players bunch at the net and the server is often behind the camera. Expect more "Check this" and "Not seen" in those rallies.
 * A small or turned number often cannot be read. The rotation then decides, and it can swap two players.
 * A bystander standing behind the end line can be taken for a server who is off camera.
 * A manual name is tied to a place and time. After you change a calibration and track again, check the names you entered.
 * The serve time is the rally's tagged serve contact. Without one it is the rally start.
+
+## What one real match showed
+
+We checked one set of club film: a phone behind the end line, 1080p, with two players in plain shirts. These figures come from the same film we used to adjust the settings, so expect other film to do worse.
+
+At 19 rally starts we hid one player's number at a time, then compared the name with the number or shirt colour on the film. That gave 62 names to check.
+
+| Result | Names |
+| --- | --- |
+| Right and clear | 45 |
+| Right, marked "Check this" | 9 |
+| Wrong, marked "Check this" | 2 |
+| Wrong and clear | 0 |
+| No name given | 6 |
+
+The rotation at each start was the one that best fit the numbers on the film. In the app it comes from your lineup and scores, so a wrong score or lineup gives wrong names.
 
 ## Stored data
 

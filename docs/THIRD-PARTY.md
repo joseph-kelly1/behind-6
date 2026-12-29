@@ -42,6 +42,15 @@ The [local adapter](../starter/analyze.py) loads the bundled weights directly. I
 | `tests/test_stats.py` | `starter/test_stats.py` | None |
 | `LICENSE` | `starter/vball/LICENSE` | None |
 
+## Player models
+
+The repository does not hold these files. `python -m vision.models` downloads them to the `models` folder and checks each one against the SHA256 checksum in [vision/models.py](../vision/models.py). The container image includes them, so keep both licenses with an image you share.
+
+| Model | Source | License | Use |
+| --- | --- | --- | --- |
+| YOLOX-s | [YOLOX release 0.1.1rc0](https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0) | [Apache 2.0](https://github.com/Megvii-BaseDetection/YOLOX/blob/main/LICENSE) | Find people |
+| PP-OCRv6 tiny text recognition | [PaddlePaddle on Hugging Face](https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_rec_onnx) | Apache 2.0, from the model page | Read jersey numbers |
+
 ## Release checks
 
 Compare each file with its pinned revision before changing a dependency. Run the [starter checks](../starter/README.md#checks) and the [sample film check](SAMPLE-CHECK.md) after updating the model. Record changes to the checksum and any edits in this inventory.

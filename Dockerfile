@@ -29,6 +29,10 @@ COPY requirements.txt ./
 COPY starter/requirements.txt ./starter/requirements.txt
 RUN pip install -r requirements.txt
 
+# The player models are fetched here, so the running container needs no network.
+COPY vision/__init__.py vision/models.py ./vision/
+RUN python -m vision.models
+
 COPY server ./server
 COPY scoring ./scoring
 COPY vision ./vision
