@@ -10,7 +10,7 @@ Without film, the proposal file is a JSON list of `{ "start": seconds, "end": se
 
 With `--film`, the command prepares the original film to obtain source timestamps and calls `vision.media.suggest`. Pass `--proposal` to use a JSON proposal, CSV detections, or starter manifest. Leave out `--proposal` to run the local rally detector. The proposal file and the film are never uploaded.
 
-Add `--padding-seconds N` to request a separate padded comparison. It requires `--film` and accepts finite values from zero through 60 seconds per side. The command clamps adjusted intervals to film bounds. For proposal intervals that do not overlap, it caps expansion at the midpoint of the gap, so padding cannot make those proposals touch or overlap. It does not use reviewed rally boundaries to choose padding. The existing top-level metrics remain the unpadded baseline. The `paddedComparison` object reports adjusted metrics and intervals separately.
+Add `--padding-seconds N` to request a separate padded comparison. It requires `--film` and accepts finite values from zero through 60 seconds per side. The command clamps adjusted intervals to film bounds. For proposal intervals separated by a positive gap, it limits each side to one third of that gap, leaving one third between them. Touching intervals keep their shared endpoint. Padding cannot make separate proposals overlap. It does not use reviewed rally boundaries to choose padding. The existing top-level metrics remain the unpadded baseline. The `paddedComparison` object reports adjusted metrics and intervals separately.
 
 Example:
 

@@ -170,6 +170,12 @@ def test_padding_preserves_touching_and_tiny_gap_windows():
     adjusted = rally_benchmark.pad_intervals(touching, 0, 10)
     assert adjusted == touching
 
+    adjusted_with_padding = rally_benchmark.pad_intervals(touching, 0.3, 10)
+    assert adjusted_with_padding == [
+        {"id": "left", "start": 0.7, "end": 2.0},
+        {"id": "right", "start": 2.0, "end": 3.3},
+    ]
+
     tiny_gap = [
         {"id": "left", "start": 1.0, "end": 2.0},
         {"id": "right", "start": 2.0000001, "end": 3.0},

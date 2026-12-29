@@ -168,6 +168,9 @@ def pad_intervals(proposals: list[dict], seconds: float, duration: float) -> lis
                     margin = gap / 3
                     right_limits[left_index] = min(right_limits[left_index], left["end"] + margin)
                     left_limits[right_index] = max(left_limits[right_index], right["start"] - margin)
+                else:
+                    right_limits[left_index] = min(right_limits[left_index], left["end"])
+                    left_limits[right_index] = max(left_limits[right_index], right["start"])
     result = []
     for index, proposal in enumerate(proposals):
         start = min(duration, max(0.0, proposal["start"] - seconds, left_limits[index]))
