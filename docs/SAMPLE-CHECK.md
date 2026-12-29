@@ -36,7 +36,7 @@ The table compares the unpadded source intervals with the tags in [the sample pr
 | 9 | 0 | 0 |
 | 10 | 0 | 1 |
 
-Adding 0.1 seconds at each end covered nine tagged rallies. Adding 0.2 seconds covered all ten. In the 0.2 second comparison, both the original and adjusted intervals had decoded frames within a quarter second of each boundary. No proposal split a rally. The app still uses the original detection boundaries.
+Adding 0.1 seconds at each end covered nine tagged rallies. Adding 0.2 seconds covered all ten. In the 0.2 second comparison, both the original and adjusted intervals had decoded frames within a quarter second of each boundary. No proposal split a rally. The app uses the original detection boundaries unless a reviewer sets "Cut padding (seconds)" in Review.
 
 I also exported the ten adjusted intervals as one reel with no extra padding. The reel lasted 37.2 seconds. All 1,116 frames decoded in time order at 30 frames per second. This check caught a rounding error at the cut between the sixth and seventh rallies. The exporter now compares frame times and cut boundaries in the same integer time units.
 
