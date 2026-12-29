@@ -514,3 +514,15 @@ th { font-size: 12px; color: var(--muted-foreground); font-weight: 600; }
   .workspace { grid-template-columns: 1fr; }
   .sidebar, .inspector { border: 0; border-bottom: 1px solid var(--border); }
 }
+
+.court-toolbar { justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
+.court-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
+.court-saved, .court-area-fields { flex-wrap: wrap; align-items: end; }
+.court-area-fields input { width: 9em; }
+.court-counts { margin: 10px 0; }
+.court-svg.drawing { cursor: crosshair; touch-action: none; }
+.court-events { list-style: none; margin: 10px 0; padding: 0; }
+.event-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.event-list .event-row button { width: auto; }
+.event-list .event-row button:first-child { flex: 1 1 260px; }
+.event-row[aria-current='true'] { outline: 2px solid var(--foreground); border-radius: 8px; }
