@@ -62,6 +62,15 @@ test('full rally mode numbers contacts and highlights the one at the film time',
   await expect(page.locator('.inspector')).toContainText(`${third.time.toFixed(2)}s · ${third.skill}`)
 })
 
+test('placing a point from Review says what a court click does and shows the court', async ({ page }) => {
+  await openView(page, 'Review')
+  await page.locator('.rally-list button').nth(2).click()
+  await page.getByRole('button', { name: 'Place end' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Click the court to place the end of the' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Volleyball court with editable paths' })).toBeFocused()
+  await expect(page.getByRole('group', { name: 'Volleyball court with editable paths' })).toBeInViewport()
+})
+
 test('an estimated point is drawn dashed and a saved court filter comes back', async ({ page, request }) => {
   const rally = sample.sets[0]!.rallies.find((item) => item.contacts.some((contact) => contact.skill === 'attack' && contact.origin))!
   const attack = rally.contacts.find((contact) => contact.skill === 'attack' && contact.origin)!
