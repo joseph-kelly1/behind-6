@@ -50,7 +50,7 @@ bash e2e/run.sh mvp.spec.ts -g "named filter"
 
 Stage 2 checks, in `e2e/stage2.spec.ts`:
 
-9. Review has side changes, checkpoints, adjustments and sanctions, and no substitution or libero controls. Saved substitution records do not change the starting six.
+9. Review can add, remove and persist dated substitutions, libero replacements and returns before a named rally. Each change keeps the six serving slots and score rotation. A libero return restores the player displaced from that slot. Legacy changes without `lineupVersion: 1` stay inert.
 10. A side out stays on the receiving rotation. The next rally uses the advanced rotation. A replay leaves score and rotation unchanged.
 11. At 12 to 12, a receive in rotation four that wins stays on rotation four. The next serve is rotation five. A later replay does not advance it.
 12. Verified player totals cover serve, reception, set, attack, block and dig. Assist and solo block credit update after review.
