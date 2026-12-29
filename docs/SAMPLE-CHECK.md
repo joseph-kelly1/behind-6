@@ -14,8 +14,10 @@ The [rally benchmark](BENCHMARK.md) requires both endpoints. The unpadded result
 .venv/bin/python -m vision.rally_benchmark \
   --project "$trial/sample-project.json" --set-id set-1 \
   --film "$trial/sample/source.mp4" \
-  --camera synthetic --venue fictional
+  --camera synthetic --venue fictional --padding-seconds 0.2
 ```
+
+The top level of the report contains the original result. Compare it with `paddedComparison.adjustedMetrics`. Both runs use the same detections. The comparison adds time around the proposed clips without consulting the rally tags. It leaves the match and the detector settings alone.
 
 ## What the cuts missed
 
@@ -34,6 +36,6 @@ The table compares the unpadded source intervals with the tags in [the sample pr
 | 9 | 0 | 0 |
 | 10 | 0 | 1 |
 
-As a separate check, adding 0.1 seconds at each end covered nine tagged rallies. Adding 0.2 seconds covered all ten. The benchmark and the app still use the original detection boundaries. Padding changes clip length and can join neighboring points.
+Adding 0.1 seconds at each end covered nine tagged rallies. Adding 0.2 seconds covered all ten. In the 0.2 second comparison, both the original and adjusted intervals had decoded frames within a quarter second of each boundary. No proposal split a rally. The app still uses the original detection boundaries.
 
 The tags describe a generated animation. Before choosing another tracker, repeat the unpadded check on an independently labeled club match. Compare the same camera position and the same set. Check the visible serve and ending in each clip and record the time spent correcting the cuts.
