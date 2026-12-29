@@ -8,6 +8,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from server.footage import checked_footage, pending_deletions, replace_footage
 from server.ids import is_safe_id, new_id
 from server.proposals import checked_proposals, replace_proposals
 from server.store import ConflictError, Store
@@ -41,6 +42,12 @@ def restore_backup(store: Store, archive_path: Path, revision: int) -> dict:
             checked_proposals(proposals)
         except ValueError as exc:
             raise ArchiveError(str(exc)) from exc
+    footage = parsed["footage"]
+    if footage is not None:
+        try:
+            checked_footage(footage)
+        except ValueError as exc:
+            raise ArchiveError(str(exc)) from exc
     include_media = bool(parsed["manifest"].get("includeMedia"))
     staging = Path(tempfile.mkdtemp(prefix="behind6-restore-"))
     try:
@@ -60,8 +67,13 @@ def restore_backup(store: Store, archive_path: Path, revision: int) -> dict:
                 }
             )
         _commit_media(store, staged_media, id_map, films)
-        # Older backups have no suggestions, so the ones already here stay.
-        also = None if proposals is None else (lambda conn, _saved: replace_proposals(conn, proposals))
+        # Older backups have no suggestions or footage records, so the ones already here stay.
+        def also(conn, _saved):
+            if proposals is not None:
+                replace_proposals(conn, proposals)
+            if footage is not None:
+                replace_footage(conn, footage, id_map)
+
         saved = store.put_project(restored, also=also)
         _merge_history(store, remapped_history, saved)
         return saved
@@ -147,14 +159,15 @@ def _plan_ids(store: Store, films: list, staged_media: dict, include_media: bool
             continue
         existing = store.get_media(video_id)
         source = store.source_path(video_id) if existing else None
-        occupied = bool(existing and source and source.is_file())
+        # An unfinished deletion still owns its folder.
+        occupied = bool(existing and source and source.is_file()) or video_id in pending_deletions(store)
         if include_media and video_id in staged_media:
             if occupied:
                 mapping[video_id] = new_id("vid")
             else:
                 mapping[video_id] = video_id
             continue
-        if occupied:
+        if occupied and source:
             local_hash = sha256_file(source)
             expected = film.get("sourceSha256")
             if expected and local_hash == expected:

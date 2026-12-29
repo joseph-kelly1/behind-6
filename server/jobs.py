@@ -282,7 +282,7 @@ def _reel_params(store, body: dict) -> tuple[dict, str]:
         raise HTTPException(status_code=400, detail=f"A contact clip needs at least {MIN_CONTACT_CLIP} seconds")
     source_path = store.source_path(video_id)
     if source_path is None or not source_path.is_file():
-        raise HTTPException(status_code=404, detail="The film for this reel is missing")
+        raise HTTPException(status_code=404, detail="The film for this reel is missing. Relink it and try again.")
     intervals, rows = [], []
     for source in sources:
         found = _resolve_source(project, source, video_id)
@@ -315,7 +315,9 @@ def _suggestion_params(store, body: dict) -> tuple[dict, str]:
     media = store.get_media(video_id)
     source = store.source_path(video_id)
     if media is None or source is None or not source.is_file():
-        raise HTTPException(status_code=404, detail="Unknown video")
+        from server.footage import missing_message
+
+        raise HTTPException(status_code=404, detail=missing_message(store, video_id))
     params = {"videoId": video_id, "detector": DETECTOR}
     key = _digest(["suggestions", video_id, source.stat().st_size, media["duration"], DETECTOR])
     return params, key
@@ -826,10 +828,13 @@ def register_jobs_routes(app: FastAPI, resolve_store, require_access) -> None:
         if kind == "suggestions" and not allow_suggestions(ctx["policy"], has_file=False, local=ctx["local"]):
             raise HTTPException(status_code=403, detail="Rally suggestions are disabled")
         store = resolve_store(request)
+        from server.footage import require_team_review
 
         def add():
             build = _reel_params if kind == "reel" else _suggestion_params
             params, key = build(store, body)
+            if kind == "reel":
+                require_team_review(request, store, params["videoId"])
             fresh = body.get("rebuildOf") is not None
             job_id, reused = enqueue(store, kind, params, key, member(request)[0], fresh=fresh)
             return {**_job_payload(_job_row(store, job_id)), "reused": reused, "skipped": params.get("skipped", 0)}

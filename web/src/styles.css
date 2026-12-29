@@ -160,6 +160,12 @@ input, textarea, select {
   background: #0b1619;
 }
 
+.film-notice {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+}
+
 .video-wrap {
   position: relative;
   display: grid;
