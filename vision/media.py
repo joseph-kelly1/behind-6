@@ -22,8 +22,9 @@ from clip_maker.tracker import Detection  # noqa: E402
 from vball import court  # noqa: E402
 
 _TIME_BASE = Fraction(1, 90000)
-# The playback copy reuses the source video only if a browser can seek it this quickly.
-_MAX_KEYFRAME_GAP = 6.0
+# Seconds. The playback copy reuses the source video only if its keyframes are this close.
+# The app's own encoder leaves up to 250 frames between them, about 8 seconds.
+_MAX_KEYFRAME_GAP = 10.0
 _COPY_PROFILES = {"Constrained Baseline", "Baseline", "Main", "High"}
 # Decoded at the start of a film to check the times listed in the file.
 _CHECK_FRAMES = 90
