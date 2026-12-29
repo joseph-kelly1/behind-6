@@ -143,6 +143,8 @@ disputed?: boolean
 
 `participants` is a list of player IDs. Extra contact keys stay on save.
 
+`PUT /api/project` and restore refuse with a message any body that `web/src/schema.ts` cannot load. That includes a required key that is missing, true or false in a number field, a number that is not finite anywhere in the body and text that is not valid Unicode.
+
 ## Camera calibration
 
 A set can carry `calibrations?: Calibration[]`. Each one applies from `start` seconds of film until the next one starts.

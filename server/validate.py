@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 from scoring.rules import rules_problem
 from server.calibration import validate_calibrations, validate_point_sources
 from server.ids import is_safe_id
@@ -23,12 +25,40 @@ STRING_CONTACT_FIELDS = ("type", "target", "tempo", "linkedId")
 BOOL_CONTACT_FIELDS = ("assist", "opportunity", "controlled", "disputed")
 
 
+def _number(value: object) -> bool:
+    """A JSON number. Python counts true and false as integers, and the web app does not."""
+    return type(value) in (int, float)
+
+
+def _one_of(value: object, allowed: set) -> bool:
+    return isinstance(value, str) and value in allowed
+
+
+def _loadable(body: dict) -> None:
+    """Reject values anywhere in the body that the server cannot send back or the browser cannot read."""
+    pending: list[object] = [body]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, dict):
+            pending.extend(value.keys())
+            pending.extend(value.values())
+        elif isinstance(value, list):
+            pending.extend(value)
+        elif isinstance(value, str):
+            try:
+                value.encode()
+            except UnicodeEncodeError as exc:
+                raise ValueError("Project text must be valid Unicode") from exc
+        elif _number(value) and not -sys.float_info.max <= value <= sys.float_info.max:
+            raise ValueError("Project numbers must be finite")
+
+
 def validate_project(body: object) -> dict:
     if not isinstance(body, dict):
         raise ValueError("Project body must be an object")
-    if body.get("version") != 1:
+    if not _number(body.get("version")) or body["version"] != 1:
         raise ValueError("Project version must be 1")
-    if not isinstance(body.get("revision"), int):
+    if type(body.get("revision")) is not int:
         raise ValueError("Project revision must be an integer")
     if not isinstance(body.get("name"), str) or not body["name"]:
         raise ValueError("Project name must be a nonempty string")
@@ -58,6 +88,7 @@ def validate_project(body: object) -> dict:
             raise ValueError("Each filter needs a name")
         if not isinstance(item.get("criteria"), dict):
             raise ValueError("Each filter needs a criteria object")
+    _loadable(body)
     return body
 
 
@@ -97,19 +128,19 @@ def _set(item: object, seen_sets: set[str], roster_ids: dict[str, set[str]]) -> 
     if not isinstance(item.get("name"), str):
         raise ValueError("Set name must be a string")
     video_id = item.get("videoId")
-    if video_id is not None and (not isinstance(video_id, str) or not is_safe_id(video_id)):
+    if "videoId" not in item or video_id is not None and (not isinstance(video_id, str) or not is_safe_id(video_id)):
         raise ValueError("Set videoId must be a safe string or null")
     for key in ("duration", "fps"):
-        if not isinstance(item.get(key), (int, float)):
+        if not _number(item.get(key)):
             raise ValueError(f"Set {key} must be a number")
-    if item.get("near") not in SIDES or item.get("firstServer") not in SIDES:
+    if not _one_of(item.get("near"), SIDES) or not _one_of(item.get("firstServer"), SIDES):
         raise ValueError("Set near and firstServer must be home or away")
     for key in ("homeLineup", "awayLineup"):
         lineup = item.get(key)
         if not isinstance(lineup, list) or not all(isinstance(pid, str) for pid in lineup):
             raise ValueError(f"Set {key} must be a list of player ids")
     for key in ("homeRotation", "awayRotation"):
-        if not isinstance(item.get(key), int):
+        if type(item.get(key)) is not int:
             raise ValueError(f"Set {key} must be an integer")
     if not isinstance(item.get("complete"), bool):
         raise ValueError("Set complete must be a boolean")
@@ -117,7 +148,7 @@ def _set(item: object, seen_sets: set[str], roster_ids: dict[str, set[str]]) -> 
         if key not in item or item.get(key) is None:
             continue
         setters = item.get(key)
-        if not isinstance(setters, list) or not all(isinstance(slot, int) for slot in setters):
+        if not isinstance(setters, list) or not all(type(slot) is int for slot in setters):
             raise ValueError(f"Set {key} must be a list of integers")
         if any(slot < 1 or slot > 6 for slot in setters):
             raise ValueError(f"Set {key} must use slot numbers 1 through 6")
@@ -158,9 +189,9 @@ def _rally(rally: object, seen: set[str]) -> None:
         raise ValueError("Duplicate rally id")
     seen.add(rally_id)
     for key in ("start", "end"):
-        if not isinstance(rally.get(key), (int, float)):
+        if not _number(rally.get(key)):
             raise ValueError(f"Rally {key} must be a number")
-    if rally.get("winner") not in WINNERS:
+    if "winner" not in rally or rally["winner"] is not None and not _one_of(rally["winner"], WINNERS):
         raise ValueError("Rally winner must be home, away, replay or null")
     if not isinstance(rally.get("confirmed"), bool):
         raise ValueError("Rally confirmed must be a boolean")
@@ -184,14 +215,17 @@ def _contact(contact: object, seen: set[str]) -> None:
     if contact_id in seen:
         raise ValueError("Duplicate contact id")
     seen.add(contact_id)
-    if not isinstance(contact.get("time"), (int, float)):
+    if not _number(contact.get("time")):
         raise ValueError("Contact time must be a number")
-    if contact.get("team") not in SIDES:
+    if not _one_of(contact.get("team"), SIDES):
         raise ValueError("Contact team must be home or away")
+    for key in ("playerId", "origin", "end", "nextId"):
+        if key not in contact:
+            raise ValueError(f"Contact {key} is missing")
     player_id = contact.get("playerId")
     if player_id is not None and not isinstance(player_id, str):
         raise ValueError("Contact playerId must be a string or null")
-    if contact.get("skill") not in SKILLS:
+    if not _one_of(contact.get("skill"), SKILLS):
         raise ValueError("Contact skill is not recognised")
     for key in ("outcome", "grade", "phase"):
         if not isinstance(contact.get(key), str):
@@ -200,7 +234,7 @@ def _contact(contact: object, seen: set[str]) -> None:
         point = contact.get(key)
         if point is None:
             continue
-        if not isinstance(point, dict) or not isinstance(point.get("x"), (int, float)) or not isinstance(point.get("y"), (int, float)):
+        if not isinstance(point, dict) or not _number(point.get("x")) or not _number(point.get("y")):
             raise ValueError(f"Contact {key} must be a point or null")
         if "estimated" in point and not isinstance(point["estimated"], bool):
             raise ValueError(f"Contact {key} estimated must be a boolean")
@@ -222,7 +256,7 @@ def _contact(contact: object, seen: set[str]) -> None:
         if not isinstance(participants, list) or not all(isinstance(pid, str) for pid in participants):
             raise ValueError("Contact participants must be a list of player ids")
     if "blockCredit" in contact and contact.get("blockCredit") is not None:
-        if contact.get("blockCredit") not in BLOCK_CREDIT:
+        if not _one_of(contact.get("blockCredit"), BLOCK_CREDIT):
             raise ValueError("Contact blockCredit is not recognised")
     validate_point_sources(contact)
 
@@ -239,23 +273,23 @@ def _change(change: object, seen: set[str]) -> None:
     rally_id = change.get("rallyId")
     if not isinstance(rally_id, str) or not rally_id:
         raise ValueError("Change rallyId must be a string")
-    if change.get("kind") not in CHANGE_KINDS:
+    if not _one_of(change.get("kind"), CHANGE_KINDS):
         raise ValueError("Change kind is not recognised")
     team = change.get("team")
-    if team is not None and team not in SIDES:
+    if team is not None and not _one_of(team, SIDES):
         raise ValueError("Change team must be home or away")
     if "slot" in change and change.get("slot") is not None:
-        if not isinstance(change.get("slot"), int):
+        if type(change.get("slot")) is not int:
             raise ValueError("Change slot must be an integer")
     player_id = change.get("playerId")
     if player_id is not None and not isinstance(player_id, str):
         raise ValueError("Change playerId must be a string or null")
     if "delta" in change and change.get("delta") is not None:
-        if not isinstance(change.get("delta"), (int, float)):
+        if not _number(change.get("delta")):
             raise ValueError("Change delta must be a number")
     for key in ("homeScore", "awayScore"):
         if key in change and change.get(key) is not None:
-            if not isinstance(change.get(key), (int, float)):
+            if not _number(change.get(key)):
                 raise ValueError(f"Change {key} must be a number")
     if "reason" in change and change.get("reason") is not None:
         if not isinstance(change.get("reason"), str):
