@@ -40,7 +40,7 @@ def _matches_old_sample(frame) -> bool:
 
 
 def is_old_synthetic_sample(path: Path) -> bool:
-    """True only for the pre-a036479 sample with the bright clock and progress bar."""
+    """True only for the pre-f1f1d1a sample with the bright clock and progress bar."""
     path = Path(path)
     if not path.is_file():
         return False
