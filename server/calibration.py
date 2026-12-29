@@ -8,6 +8,8 @@ import sys
 POINT_TYPES = {"floor", "takeoff", "ball"}
 COORDINATE_SOURCES = {"videoClick", "courtClick"}
 REVIEW_STATES = {"placed", "needsReview", "kept"}
+# Court lines across the floor, in metres from the near end line.
+CROSS_LINES = {0, 6, 9, 12, 18}
 
 
 def _number(value: object) -> bool:
@@ -42,6 +44,25 @@ def _corners(corners: object) -> None:
         raise ValueError("Calibration corners must go near left, near right, far right, far left")
 
 
+def _map(item: dict) -> None:
+    """The same rule as mapProblem in web/src/domain/calibration.ts."""
+    corners, points = item.get("corners"), item.get("points")
+    if (corners is None) == (points is None):
+        raise ValueError("Calibration needs corners or reference points, not both")
+    if corners is not None:
+        _corners(corners)
+        return
+    if not isinstance(points, list) or len(points) != 4 or not all(
+        isinstance(point, dict) and _pixel(point.get("pixel")) and _court(point.get("court")) for point in points
+    ):
+        raise ValueError("Calibration needs four reference points with a pixel and a court position")
+    court = [(point["court"]["x"], point["court"]["y"]) for point in points]
+    near, far = court[0][1], court[2][1]
+    if near not in CROSS_LINES or far not in CROSS_LINES or near >= far or court != [(0, near), (9, near), (9, far), (0, far)]:
+        raise ValueError("Calibration reference points must be where two sidelines cross two court lines")
+    _corners([point["pixel"] for point in points])
+
+
 def validate_calibrations(set_obj: dict) -> None:
     calibrations = set_obj.get("calibrations")
     if calibrations is None:
@@ -66,7 +87,7 @@ def validate_calibrations(set_obj: dict) -> None:
         # A map made for earlier film is not in use, so a shorter new film must not block the save.
         if not _number(start) or start < 0 or (not earlier and duration > 0 and start > duration):
             raise ValueError("Calibration start time must be inside the film")
-        _corners(item.get("corners"))
+        _map(item)
         for key in ("width", "height"):
             if not _number(item.get(key)) or item[key] <= 0:
                 raise ValueError(f"Calibration {key} must be a positive number")

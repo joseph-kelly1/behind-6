@@ -20,6 +20,12 @@ CALIBRATION = {
     "checks": [{"pixel": [155, 302], "court": {"x": 0, "y": 9}}],
     "error": {"pixels": 4.5, "metres": 0.2},
 }
+REFERENCE = [
+    {"court": {"x": 0, "y": 6}, "pixel": [98.58, 759]},
+    {"court": {"x": 9, "y": 6}, "pixel": [1836.55, 759]},
+    {"court": {"x": 9, "y": 9}, "pixel": [1541.3, 667]},
+    {"court": {"x": 0, "y": 9}, "pixel": [388.35, 667]},
+]
 SOURCE = {
     "pixel": [480, 300],
     "time": 2.2,
@@ -63,6 +69,40 @@ def test_bad_calibrations_are_rejected(change, message):
     project["sets"][0]["calibrations"][0].update(change)
     with pytest.raises(ValueError, match=message):
         validate_project(project)
+
+
+def _from_lines(points: object, **extra: object) -> dict:
+    project = _calibrated(sample_project({"set-1": "vid_sample", "set-2": "vid_sample"}))
+    item = project["sets"][0]["calibrations"][0]
+    del item["corners"]
+    item.update({"points": points, "width": 1920, "height": 1080, **extra})
+    return project
+
+
+def test_reference_points_replace_corners_that_cannot_be_stored():
+    validate_project(_from_lines(copy.deepcopy(REFERENCE)))
+    off_screen = copy.deepcopy(CALIBRATION)
+    off_screen["corners"] = [[-676, 1068], [2926, 1081], [1500, 640], [500, 650]]
+    project = _calibrated(sample_project({"set-1": "vid_sample", "set-2": "vid_sample"}))
+    project["sets"][0]["calibrations"] = [off_screen]
+    validate_project(project)
+
+
+@pytest.mark.parametrize(
+    "points, extra, message",
+    [
+        (REFERENCE, {"corners": CALIBRATION["corners"]}, "not both"),
+        (None, {}, "not both"),
+        (REFERENCE[:3], {}, "four reference points"),
+        ([*REFERENCE[:3], {"pixel": [1, 2]}], {}, "four reference points"),
+        ([REFERENCE[1], REFERENCE[0], *REFERENCE[2:]], {}, "two sidelines"),
+        ([{**point, "court": {"x": point["court"]["x"], "y": 7}} for point in REFERENCE], {}, "two sidelines"),
+        ([*REFERENCE[:3], {**REFERENCE[3], "pixel": [98.58, 759]}], {}, "different"),
+    ],
+)
+def test_bad_reference_points_are_rejected(points, extra, message):
+    with pytest.raises(ValueError, match=message):
+        validate_project(_from_lines(copy.deepcopy(points), **extra))
 
 
 def test_duplicate_ids_and_bad_point_sources_are_rejected():
