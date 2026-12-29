@@ -39,6 +39,7 @@ Match data lives in `data/` by default. To try the sample again, start the serve
 * [Camera calibration](docs/OFFICER.md#calibrate-the-camera) turns marked floor corners or court lines into court positions, and check points show the error in metres.
 * The [export library](docs/OFFICER.md#build-and-keep-reels) saves a named filter and renders its matching plays as a reel. A reel is marked out of date when one of its plays changes.
 * [Suggestion review](docs/TRACKING.md#saved-suggestions) keeps suggested plays in a queue until a reviewer accepts, edits or rejects each one. An accepted play has no outcome until a reviewer picks one.
+* [Player positions](docs/POSITIONS.md) follow the team on the camera's side through each rally. The rotation places a player with no number, and you can correct any name.
 * [Season measures](docs/SEASON.md#team-and-player-measures) combine several tournament matches. Each rate divides summed counts, and an empty denominator shows as not available.
 * [Footage rights and deletion](docs/OFFICER.md#film-permissions-and-deletion) record whether team review is allowed for each film. Deleting film leaves tagged contacts, scores and history in place.
 * [Competition rules](docs/OFFICER.md#set-the-competition-rules) warn about substitutions, libero play and set scores. The warnings never change the score or block a set.

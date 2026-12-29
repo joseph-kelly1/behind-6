@@ -2,6 +2,8 @@
 
 Tracking uses frame observations supplied as JSON. Evaluating them leaves rallies, scores and player totals unchanged. A reviewer can save the suggestions and decide each one. Load a fictional example in Tracking or [extract observations from a short clip](OBSERVATIONS.md). Observation extraction can try an opt in local jersey template baseline. Treat its readings as provisional and review them.
 
+To follow players on the match film itself, see [player positions](POSITIONS.md). It uses the same player tracking and jersey reading switches.
+
 ## Routes
 
 All routes use the app's normal session access rules. Coaches and admins can run evaluation. Only admins can change switches in club mode. Local mode uses the local administrator context. Data lives in each store's `app.sqlite` database, so club settings do not cross between clubs.
