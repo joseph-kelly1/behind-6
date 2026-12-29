@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 
 LEASE_SECONDS = 30.0
 MAX_ATTEMPTS = 3
+PAUSE_WAIT = 30.0
 POLL_SECONDS = 1.0
 LIST_LIMIT = 50
 MAX_SOURCES = 500
@@ -417,6 +418,7 @@ class Worker:
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._wake = threading.Event()
+        self._pause = threading.Event()
         self._guard = threading.Lock()
 
     def start(self) -> None:
@@ -440,6 +442,21 @@ class Worker:
         if thread is not None:
             thread.join(timeout=30)
             atexit.unregister(self.stop)
+
+    @contextmanager
+    def paused(self):
+        """Hold all jobs while the caller moves data. A running job goes back in the queue first."""
+        self._pause.set()
+        try:
+            if not _RUN_LOCK.acquire(timeout=PAUSE_WAIT):
+                raise RuntimeError("A background job is still running. Try again in a moment.")
+            try:
+                yield
+            finally:
+                _RUN_LOCK.release()
+        finally:
+            self._pause.clear()
+            self._wake.set()
 
     def _loop(self) -> None:
         while not self._stop.is_set():
@@ -466,6 +483,8 @@ class Worker:
     def run_once(self) -> bool:
         """Claim and run one job. Return False when nothing is waiting."""
         with _RUN_LOCK:
+            if self._pause.is_set():
+                return False
             now = time.time()
             waiting = []
             for index, (club_id, store) in enumerate(self._targets()):
@@ -522,7 +541,7 @@ class Worker:
                     return
 
         def progress(fraction: float) -> None:
-            if self._stop.is_set():
+            if self._stop.is_set() or self._pause.is_set():
                 raise Stopped("shutdown")
             if lost.is_set():
                 raise Stopped("lost")
@@ -792,6 +811,7 @@ ACTIONS = {"reel": "export", "suggestions": "review"}
 def register_jobs_routes(app: FastAPI, resolve_store, require_access) -> None:
     worker = Worker(app.state.hub)
     app.state.jobs = worker
+    app.state.hub.pause_jobs = worker.paused
     inner = app.router.lifespan_context
 
     @asynccontextmanager

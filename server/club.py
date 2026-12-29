@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import threading
+from contextlib import nullcontext
 from pathlib import Path
 
 from server.auth import AuthStore
@@ -23,6 +24,8 @@ class ClubHub:
         self.clubs_dir.mkdir(exist_ok=True)
         self._stores: dict[str, Store] = {}
         self._lock = threading.Lock()
+        # The job worker replaces this, so that no job writes while setup moves the data.
+        self.pause_jobs = nullcontext
 
     def mode(self) -> str:
         return self.auth.mode()
@@ -41,6 +44,10 @@ class ClubHub:
             return store
 
     def setup_first_club(self, club_name: str, name: str, password: str) -> tuple[dict, dict]:
+        with self.pause_jobs():
+            return self._setup_first_club(club_name, name, password)
+
+    def _setup_first_club(self, club_name: str, name: str, password: str) -> tuple[dict, dict]:
         if self.auth.mode() != "local":
             raise RuntimeError("Club mode is already enabled")
         if self.auth.list_clubs():

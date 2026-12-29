@@ -490,3 +490,41 @@ def test_a_job_field_that_is_not_text_is_refused_as_bad_input(client, field):
     body = reel_body(project_of(client))
     response = client.post("/api/jobs", json={**body, field: []})
     assert response.status_code == 400, response.text
+
+
+def test_club_setup_moves_a_running_job_and_it_finishes_there(client, monkeypatch, tmp_path):
+    started, moved = threading.Event(), threading.Event()
+
+    def slow(source, output, intervals, before, after, progress=None):
+        started.set()
+        deadline = time.monotonic() + 5
+        while not moved.is_set() and time.monotonic() < deadline:
+            progress(0.5)
+            time.sleep(0.02)
+        assert Path(source).is_file()
+        Path(output).write_bytes(b"film")
+        return {"clips": [{"rallyIds": [item["id"]]} for item in intervals], "rallyIds": []}
+
+    monkeypatch.setattr(vision_bridge, "render", slow)
+    worker = client.app.state.jobs
+    job = queue(client)
+    worker.autostart = True
+    worker.wake()
+    assert started.wait(10)
+    setup = client.post(
+        "/api/club/setup", json={"clubName": "Harbor", "name": "Alex", "password": "password1"}, headers=ORIGIN
+    )
+    moved.set()
+    assert setup.status_code == 200, setup.text
+    worker.wake()
+    deadline = time.monotonic() + 20
+    while job_of(client, job)["status"] in ("queued", "running") and time.monotonic() < deadline:
+        time.sleep(0.05)
+    finished = job_of(client, job)
+    assert finished["status"] == "done", finished
+    assert finished["attempts"] == 1
+    assert client.get(finished["result"]["url"]).content == b"film"
+    data = tmp_path / "data"
+    assert not (data / "app.sqlite").exists()
+    assert not (data / "reels").exists()
+    assert len(list((data / "clubs").glob("*/reels/*"))) == 1

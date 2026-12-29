@@ -75,7 +75,7 @@ A reel job's manifest adds `mode`, `sources` and `projectRevision`. In contact m
 
 Each app has one worker thread. It starts with the server, or on the first `POST /api/jobs`. One job runs at a time in the process. The worker looks in the local store in local mode and in every club store in club mode.
 
-A claim happens in one `BEGIN IMMEDIATE` transaction and takes a 30 second lease, renewed every 10 seconds. A job whose lease expired is claimed again. After 3 claims it fails. A clean server stop puts the running job back in the queue without using an attempt. A render error fails the job at once.
+A claim happens in one `BEGIN IMMEDIATE` transaction and takes a 30 second lease, renewed every 10 seconds. A job whose lease expired is claimed again. After 3 claims it fails. A clean server stop puts the running job back in the queue without using an attempt. First club setup does the same before it moves the local data, and the job then runs again in the club folder. Setup answers 409 and moves nothing if the job does not stop within 30 seconds. A render error fails the job at once.
 
 Before a club job runs, the worker checks the creator's membership, role and the policy again.
 
