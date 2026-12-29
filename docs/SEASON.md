@@ -31,7 +31,7 @@ If the selected matches use different rubric versions, the report says so.
 
 "Show" and the player table cells list the matches and rally IDs behind a total. The season bundle has no film. Open the [match backup](OFFICER.md#handoff-to-the-next-officer) of a listed match to play its rallies.
 
-The court map draws confirmed attacks and serves with our team on the left in every match. A path is mapped when it has both a start and an end. The rest are counted as unmapped.
+The court map draws confirmed attacks and serves with our team on the left in every match. A path is mapped when it has both a start and an end. The rest are counted as unmapped. An attack that touched a block and has no other end ends at the block. A path with an estimated point is dashed.
 
 "Download season CSV" needs export access and a chosen team. It holds the filters, the included matches, one row per player and one table per team measure. Cells that a spreadsheet would read as formulas start with an apostrophe.
 
