@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_left
 import json
 import math
 import sys
@@ -10,8 +11,6 @@ from pathlib import Path
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-import av
 
 from server.vision_bridge import probe_timing
 from vision.media import suggest
@@ -164,41 +163,36 @@ def pad_intervals(proposals: list[dict], seconds: float, duration: float) -> lis
     for left_position, (left_index, left) in enumerate(ordered):
         for right_index, right in ordered[left_position + 1 :]:
             if left["end"] <= right["start"]:
-                boundary = (left["end"] + right["start"]) / 2
-                right_limits[left_index] = min(right_limits[left_index], boundary)
-                left_limits[right_index] = max(left_limits[right_index], boundary)
+                gap = right["start"] - left["end"]
+                if gap > 0:
+                    margin = gap / 3
+                    right_limits[left_index] = min(right_limits[left_index], left["end"] + margin)
+                    left_limits[right_index] = max(left_limits[right_index], right["start"] - margin)
     result = []
     for index, proposal in enumerate(proposals):
+        start = min(duration, max(0.0, proposal["start"] - seconds, left_limits[index]))
+        end = min(duration, max(0.0, min(proposal["end"] + seconds, right_limits[index])))
         result.append({
             "id": proposal["id"],
-            "start": max(left_limits[index], max(0.0, proposal["start"] - seconds)),
-            "end": min(right_limits[index], duration, proposal["end"] + seconds),
+            "start": start,
+            "end": max(start, end),
         })
     return result
 
 
-def unplayable_intervals(film: Path, proposals: list[dict], duration: float) -> set[str]:
-    """Find proposals with no decodable frame near either requested clip end."""
-    timestamps = []
-    with av.open(str(film)) as container:
-        if not container.streams.video:
-            raise ValueError(f"no video stream in {film}")
-        stream = container.streams.video[0]
-        origin = float(stream.start_time * stream.time_base) if stream.start_time is not None else 0.0
-        for frame in container.decode(video=0):
-            if frame.pts is not None:
-                timestamps.append(float(frame.pts * frame.time_base) - origin)
+def unplayable_intervals(timestamps: list[float], proposals: list[dict], duration: float) -> set[str]:
+    """Find proposals without decoded frames within 0.25 seconds of both ends."""
     if not timestamps:
         return {proposal["id"] for proposal in proposals}
     bad = set()
     for proposal in proposals:
         start, end = proposal["start"], proposal["end"]
-        inside = [stamp for stamp in timestamps if start <= stamp < end and stamp < duration]
-        if not inside or start >= duration or end <= 0:
+        if start >= duration or end <= 0 or end <= start:
             bad.add(proposal["id"])
             continue
-        # Both clip edges need source coverage. A single frame only covers short clips.
-        if inside[0] > start + 0.25 or inside[-1] < end - 0.25:
+        first = bisect_left(timestamps, start)
+        last = bisect_left(timestamps, end) - 1
+        if first >= len(timestamps) or last < first or timestamps[first] > start + 0.25 or timestamps[last] < end - 0.25:
             bad.add(proposal["id"])
     return bad
 
@@ -213,14 +207,14 @@ def evaluate(project_path: Path, set_id: str, proposal_path: Path | None, film: 
         info = probe_timing(film)
         raw_proposals = suggest(film, info["times"], info["duration"], proposal_path)
         proposals = proposal_intervals(raw_proposals)
-    baseline_unplayable = unplayable_intervals(film, proposals, probe_timing(film)["duration"]) if film is not None else set()
+    baseline_unplayable = unplayable_intervals(info["times"], proposals, info["duration"]) if film is not None else set()
     report = score(labels, proposals, camera=camera, venue=venue, unplayable_ids=baseline_unplayable)
     if padding_seconds is not None:
         if film is None:
             raise ValueError("--padding-seconds requires --film so adjusted clips can be checked against source frames")
-        duration = probe_timing(film)["duration"]
+        duration = info["duration"]
         adjusted = pad_intervals(proposals, padding_seconds, duration)
-        unplayable = unplayable_intervals(film, adjusted, duration)
+        unplayable = baseline_unplayable | unplayable_intervals(info["times"], adjusted, duration)
         adjusted_report = score(labels, adjusted, camera=camera, venue=venue, unplayable_ids=unplayable)
         report["paddedComparison"] = {
             "paddingSeconds": float(padding_seconds),

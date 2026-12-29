@@ -107,6 +107,7 @@ def test_film_without_proposal_uses_source_timing_and_runs_tracker(tmp_path, mon
 
     def fake_probe(source):
         called["source"] = source
+        called["probes"] = called.get("probes", 0) + 1
         return {"times": [0.0, 2.0], "duration": 4.0}
 
     def fake_suggest(source, times, duration, proposal):
@@ -117,10 +118,11 @@ def test_film_without_proposal_uses_source_timing_and_runs_tracker(tmp_path, mon
 
     monkeypatch.setattr(rally_benchmark, "probe_timing", fake_probe)
     monkeypatch.setattr(rally_benchmark, "suggest", fake_suggest)
-    monkeypatch.setattr(rally_benchmark, "unplayable_intervals", lambda film, proposals, duration: set())
+    monkeypatch.setattr(rally_benchmark, "unplayable_intervals", lambda times, proposals, duration: set())
     report = evaluate(project_path, "synthetic-set", None, film_path, "end line", "fictional gym")
     assert called["proposal"] is None
     assert called["source"] == film_path
+    assert called["probes"] == 1
     assert sorted(path.name for path in tmp_path.iterdir()) == ["fictional.mp4"]
     assert report["recoveredRallies"] == 1
     assert report["proposedIntervals"] == 1
@@ -160,6 +162,52 @@ def test_padding_clamps_edges_and_never_crosses_separate_intervals():
     assert source[0]["end"] == 1.0
 
 
+def test_padding_preserves_touching_and_tiny_gap_windows():
+    touching = [
+        {"id": "left", "start": 1.0, "end": 2.0},
+        {"id": "right", "start": 2.0, "end": 3.0},
+    ]
+    adjusted = rally_benchmark.pad_intervals(touching, 0, 10)
+    assert adjusted == touching
+
+    tiny_gap = [
+        {"id": "left", "start": 1.0, "end": 2.0},
+        {"id": "right", "start": 2.0000001, "end": 3.0},
+    ]
+    adjusted = rally_benchmark.pad_intervals(tiny_gap, 0, 10)
+    assert adjusted[0]["start"] == tiny_gap[0]["start"]
+    assert adjusted[0]["end"] == tiny_gap[0]["end"]
+    assert adjusted[1]["start"] == tiny_gap[1]["start"]
+    assert adjusted[1]["end"] == tiny_gap[1]["end"]
+
+
+def test_padding_never_reverses_proposals_beyond_film():
+    proposal = [{"id": "outside", "start": 20.0, "end": 22.0}]
+    adjusted = rally_benchmark.pad_intervals(proposal, 0.1, 10)
+    assert adjusted == [{"id": "outside", "start": 10, "end": 10}]
+    assert rally_benchmark.unplayable_intervals([0.0, 5.0, 9.0], adjusted, 10) == {"outside"}
+
+
+def test_vfr_gap_without_frame_near_proposal_edge_is_unplayable():
+    timestamps = [0.0, 0.1, 0.2, 0.8, 0.9]
+    proposal = [{"id": "gap-edge", "start": 0.3, "end": 0.9}]
+    assert rally_benchmark.unplayable_intervals(timestamps, proposal, 1.0) == {"gap-edge"}
+
+
+def test_padding_does_not_recover_baseline_unplayable_proposal_on_film(tmp_path, monkeypatch):
+    film = tmp_path / "film.mp4"
+    film.touch()
+    project = FIXTURES / "project.json"
+    duration = 10.0
+    proposal_path = tmp_path / "proposal.json"
+    proposal_path.write_text(json.dumps([{"id": "1", "start": 10.1, "end": 10.3}]))
+    monkeypatch.setattr(rally_benchmark, "probe_timing", lambda source: {"times": [0.0, 5.0, 9.8], "duration": duration})
+    report = evaluate(project, "synthetic-set", proposal_path, film, "end line", "fictional gym", 60)
+    padded = report["paddedComparison"]["adjustedMetrics"]
+    assert padded["recoveredRallies"] == 0
+    assert padded["unplayableProposalIds"] == ["1"]
+
+
 @pytest.mark.parametrize("padding", [-0.1, float("inf"), 60.01, True])
 def test_padding_rejects_values_outside_finite_bounded_range(padding):
     with pytest.raises(ValueError, match="padding seconds"):
@@ -170,11 +218,13 @@ def test_film_reports_unplayable_proposals_and_padded_metrics(tmp_path):
     film = tmp_path / "vfr.mp4"
     _write_vfr_film(film)
     timing = rally_benchmark.probe_timing(film)
+    deltas = [right - left for left, right in zip(timing["times"], timing["times"][1:])]
+    assert len(set(deltas)) > 1
     proposals = [
         {"id": "playable", "start": 0.0, "end": 0.5},
         {"id": "outside", "start": timing["duration"] + 1, "end": timing["duration"] + 2},
     ]
-    bad = rally_benchmark.unplayable_intervals(film, proposals, timing["duration"])
+    bad = rally_benchmark.unplayable_intervals(timing["times"], proposals, timing["duration"])
     assert bad == {"outside"}
     labels = [{"id": "r", "start": 0.0, "end": 0.5, "ace": False}]
     report = score(labels, proposals, camera="end line", venue="fictional gym", unplayable_ids=bad)
