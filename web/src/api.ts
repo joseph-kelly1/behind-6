@@ -301,11 +301,14 @@ export async function getTiming(videoId: string): Promise<Timing> {
   return TimingSchema.parse(await request(`/api/video/${encodeURIComponent(videoId)}/timing`))
 }
 
-export async function postSuggestions(videoId: string, file?: File): Promise<Suggestions> {
+export async function postSuggestions(videoId: string, file?: File, padding = 0): Promise<Suggestions> {
   const data = new FormData()
   data.set('videoId', videoId)
   if (file) {
     data.set('file', file)
+  }
+  if (padding > 0) {
+    data.set('padding', String(padding))
   }
   return SuggestionsSchema.parse(await request('/api/suggestions', { method: 'POST', body: data }))
 }

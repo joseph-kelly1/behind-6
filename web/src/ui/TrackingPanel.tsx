@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { evaluateTracking, getTrackingFixtures, getTrackingSettings, saveTrackingSettings, type TrackingResponse, type TrackingSwitches } from '../tracking.ts'
 import type { MatchSet, Project, Session } from '../schema.ts'
+import { ProposalQueue } from './ProposalQueue.tsx'
 import './TrackingPanel.css'
 
-type Props = { session: Session; project: Project; currentSet: MatchSet; dirty: boolean }
+type Props = { session: Session; project: Project; currentSet: MatchSet; dirty: boolean; onProject?: (project: Project) => void }
 
 const OFF: TrackingSwitches = { playerTracking: false, jerseyReading: false, skillSuggestions: false }
 const SKILLS = ['attack', 'serve', 'reception', 'set', 'dig', 'block']
@@ -23,7 +24,7 @@ function playerLabel(fixtureText: string, playerId: string): string {
   return playerId
 }
 
-export function TrackingPanel({ session, project, currentSet, dirty }: Props) {
+export function TrackingPanel({ session, project, currentSet, dirty, onProject }: Props) {
   const [switches, setSwitches] = useState<TrackingSwitches>(OFF)
   const [fixtureText, setFixtureText] = useState('')
   const [result, setResult] = useState<TrackingResponse | null>(null)
@@ -145,5 +146,6 @@ export function TrackingPanel({ session, project, currentSet, dirty }: Props) {
       {result.suggestions.length ? <ul>{result.suggestions.map((item, index) => <li key={`${item.eventId}-${index}`}>{item.skill}, player {playerLabel(fixtureText, item.playerId)}, {item.time ?? 'time unknown'} s, confidence {(item.confidence * 100).toFixed(0)}%</li>)}</ul> : <p>No suggestions. Check the enabled switches and observation evidence.</p>}
       <p className="hint">{result.resets.length} track resets. Review all identity and skill suggestions before using them.</p>
     </> : null}
+    {onProject ? <ProposalQueue project={project} currentSet={currentSet} dirty={dirty} observations={result ? fixtureText : null} onProject={onProject} /> : null}
   </section>
 }

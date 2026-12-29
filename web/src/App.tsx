@@ -152,6 +152,7 @@ export default function App() {
   const [reelLinks, setReelLinks] = useState<{ url: string; manifestUrl: string } | null>(null)
   const [modelsOn, setModelsOn] = useState(true)
   const [suggestionsLocal, setSuggestionsLocal] = useState(true)
+  const [cutPadding, setCutPadding] = useState('0')
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>('all')
   const [selectedRallyIds, setSelectedRallyIds] = useState<string[]>([])
   const [batchSkipped, setBatchSkipped] = useState<SkipReason[]>([])
@@ -599,6 +600,16 @@ export default function App() {
     setError(null)
   }
 
+  // The server already saved this revision, so local undo must not step back past it.
+  function adoptServerProject(saved: Project) {
+    saveGeneration.current += 1
+    revisionRef.current = saved.revision
+    setProject(saved)
+    setUndo([])
+    setDirty(false)
+    setSaveNote(`Saved revision ${saved.revision}`)
+  }
+
   function mutateSet(next: MatchSet) {
     if (!project) return
     commit(replaceSet(project, next))
@@ -731,8 +742,13 @@ export default function App() {
       setError('Import a video into this set before asking for rally suggestions.')
       return
     }
+    const padding = Number(cutPadding)
+    if (!(padding >= 0 && padding <= 60)) {
+      setError('Cut padding must be between 0 and 60 seconds.')
+      return
+    }
     try {
-      const result = await postSuggestions(currentSet.videoId, file)
+      const result = await postSuggestions(currentSet.videoId, file, padding)
       mutateSet(applySuggestions(currentSet, result.intervals))
       setStatus(file ? 'Starter proposals added. Edited rallies were kept.' : 'Local detector proposals added. Edited rallies were kept.')
     } catch {
@@ -1032,6 +1048,10 @@ export default function App() {
             {suggestionsEnabled ? 'Suggestions on' : 'Suggestions off'}
           </button>
           <button onClick={() => void loadSuggestions()} disabled={!currentSet.videoId || !detectionEnabled || !suggestionsEnabled || !canEdit}>Run local detector</button>
+          <label className="field">
+            Cut padding (seconds)
+            <input type="number" min="0" max="60" step="0.1" value={cutPadding} disabled={!canEdit} onChange={(event) => setCutPadding(event.target.value)} />
+          </label>
           <label className="field">
             Import starter proposals
             <input type="file" accept=".json,.csv,application/json,text/csv" disabled={!canEdit} onChange={(event) => { const file = event.target.files?.[0]; if (file) void loadSuggestions(file) }} />
@@ -1886,7 +1906,7 @@ export default function App() {
       ) : null}
 
       {view === 'tracking' && source === 'api' && canEdit ? (
-        <TrackingPanel session={session} project={project} currentSet={currentSet} dirty={dirty} />
+        <TrackingPanel session={session} project={project} currentSet={currentSet} dirty={dirty} onProject={adoptServerProject} />
       ) : null}
       {view === 'providers' && source === 'api' && session.mode === 'club' && canEdit ? (
         <ProviderPanel session={session} project={project} members={members} dirty={dirty} />
