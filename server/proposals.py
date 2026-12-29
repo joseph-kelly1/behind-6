@@ -408,8 +408,10 @@ def metrics(store, set_id: str | None) -> dict:
             for contact in rally["contacts"]:
                 if contact.get("proposalId"):
                     continue
+                # A rejected suggestion was not usable, so the reviewer still had to find this contact.
                 covered = any(
-                    item["set_id"] == set_obj["id"] and value and value["skill"] == contact["skill"]
+                    item["set_id"] == set_obj["id"] and item["status"] != "rejected"
+                    and value and value["skill"] == contact["skill"]
                     and abs(value["time"] - contact["time"]) <= COVERED_SECONDS
                     for item in proposals for value in (item["proposed"], item["final"])
                 )

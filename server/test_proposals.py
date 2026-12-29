@@ -322,3 +322,22 @@ def test_suggestion_padding_defaults_to_none_and_is_bounded(tmp_path):
     assert padded["start"] == plain["start"] - 0.2 and padded["end"] == plain["end"] + 0.2
     assert run(padding="-1").status_code == 400
     assert run(padding="nan").status_code == 400
+
+
+def test_a_contact_tagged_after_its_suggestion_was_rejected_counts_as_missed(tmp_path):
+    _, client = make(tmp_path)
+    save(client)
+
+    def missed():
+        rows = client.get("/api/proposals/metrics").json()["rows"]
+        return next((row["missed"] for row in rows if row["skill"] == "attack"), 0)
+
+    project = client.get("/api/project").json()
+    rally_one(project)["contacts"].append({
+        "id": "by-hand", "time": 3.05, "team": "home", "playerId": None, "skill": "attack",
+        "outcome": "play", "grade": "", "phase": "", "origin": None, "end": None, "nextId": None,
+    })
+    client.put("/api/project", json=project)
+    open_missed = missed()
+    assert decide(client, queue(client)[0], "reject").status_code == 200
+    assert missed() == open_missed + 1
