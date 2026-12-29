@@ -10,6 +10,7 @@
 /recordings/
 /exports/
 /starter/first-set/
+/models/
 *.mp4
 *.MP4
 *.mov
