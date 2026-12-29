@@ -43,6 +43,7 @@ export const CalibrationSchema = z.looseObject({
   version: z.number().int().min(1),
   checks: z.array(z.looseObject({ pixel: PixelSchema, court: PointSchema })).nullish(),
   error: z.object({ pixels: z.number(), metres: z.number() }).nullish(),
+  earlierFilm: z.boolean().nullish(),
 })
 
 export const PlayerSchema = z.looseObject({

@@ -10,6 +10,7 @@ import json
 import logging
 import re
 import shutil
+import sqlite3
 import threading
 import time
 from contextlib import contextmanager
@@ -608,6 +609,15 @@ def checked_footage(payload: dict) -> dict:
             raise ValueError("footage.json has a bad row")
         for column in FIELDS.values():
             _checked_field(column, row[column], f"footage.json {column}")
+    # A trial insert finds text the database cannot hold.
+    trial = sqlite3.connect(":memory:")
+    trial.row_factory = sqlite3.Row
+    try:
+        replace_footage(trial, payload, {})
+    except (sqlite3.Error, UnicodeError) as exc:
+        raise ValueError("footage.json has unusable text") from exc
+    finally:
+        trial.close()
     return payload
 
 

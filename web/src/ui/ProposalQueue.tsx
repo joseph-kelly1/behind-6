@@ -251,7 +251,7 @@ export function ProposalQueue({ project, currentSet, dirty, observations, onProj
     {items.some((item) => item.contactMissing) ? <p className="hint">A contact from an accepted suggestion is no longer in the match. A restore or an earlier revision removed it.</p> : null}
     <h3>Reviewed suggestion results</h3>
     {metrics?.rows.length ? <>
-      <p className="hint">Precision is the share of decided suggestions accepted unchanged. The target is {(metrics.target * 100).toFixed(0)}%. A verdict needs {metrics.minimumReviewed} decisions. Missed counts tagged contacts that no suggestion covered in the observed time.</p>
+      <p className="hint">Precision is the share of decided suggestions accepted unchanged. The target is {(metrics.target * 100).toFixed(0)}%. A verdict needs {metrics.minimumReviewed} decisions. Missed counts tagged contacts that no suggestion covered in the observed time. A rejected suggestion covers nothing.</p>
       <div className="tracking-table-wrap"><table><thead><tr><th>Camera</th><th>Skill</th><th>Offered</th><th>Unchanged</th><th>Edited</th><th>Rejected</th><th>Precision</th><th>Missed</th><th>Median seconds</th><th>Verdict</th></tr></thead><tbody>
         {metrics.rows.map((row) => <tr key={`${row.camera}-${row.skill}`}>
           <td>{row.camera}</td><th scope="row">{row.skill}</th><td>{row.offered}</td><td>{row.accepted}</td><td>{row.edited}</td><td>{row.rejected}</td>

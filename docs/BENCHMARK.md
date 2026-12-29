@@ -69,6 +69,6 @@ Run one report for each camera position and venue. Synthetic fixtures demonstrat
   --camera 'synthetic-set=end line'
 ```
 
-The report has one row per camera label and skill. `count` is the number of contacts with a reference point. `measured` is how many of those the candidate also has. `missingShare` is the rest. `medianMetres` and `p90Metres` are distances on the court. `decision` passes when the median is under 0.75 m, fails otherwise and reads `unavailable` with nothing measured. Report the missing share with the median.
+The report has one row per camera label and skill. `count` is the number of contacts with a reference point. `measured` is how many of those the candidate also has. `missingShare` is the rest. `medianMetres` and `p90Metres` are distances on the court. `decision` is `pass` when the median is under 0.75 m and the candidate has at least 90 percent of the reference points (`minimumMeasuredShare`). With a median under 0.75 m and fewer points it is `not enough measured points`. A median of 0.75 m or more is `fail`. With nothing measured it is `unavailable`. Report the missing share with the median.
 
 The two fixture files are fictional. They demonstrate the arithmetic and are not an accuracy claim.

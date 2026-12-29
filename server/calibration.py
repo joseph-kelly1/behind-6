@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import sys
 
 POINT_TYPES = {"floor", "takeoff", "ball"}
 COORDINATE_SOURCES = {"videoClick", "courtClick"}
@@ -10,7 +11,7 @@ REVIEW_STATES = {"placed", "needsReview", "kept"}
 
 
 def _number(value: object) -> bool:
-    return type(value) in (int, float) and math.isfinite(value)
+    return type(value) in (int, float) and -sys.float_info.max <= value <= sys.float_info.max
 
 
 def _pixel(value: object) -> bool:
@@ -18,7 +19,9 @@ def _pixel(value: object) -> bool:
 
 
 def _court(value: object) -> bool:
-    return isinstance(value, dict) and _number(value.get("x")) and _number(value.get("y"))
+    if not isinstance(value, dict) or not _number(value.get("x")) or not _number(value.get("y")):
+        return False
+    return "estimated" not in value or isinstance(value["estimated"], bool)
 
 
 def _corners(corners: object) -> None:
@@ -56,8 +59,12 @@ def validate_calibrations(set_obj: dict) -> None:
         if cal_id in seen:
             raise ValueError("Duplicate calibration id")
         seen.add(cal_id)
+        earlier = item.get("earlierFilm")
+        if earlier is not None and not isinstance(earlier, bool):
+            raise ValueError("Calibration earlierFilm must be true or false")
         start = item.get("start")
-        if not _number(start) or start < 0 or (duration > 0 and start > duration):
+        # A map made for earlier film is not in use, so a shorter new film must not block the save.
+        if not _number(start) or start < 0 or (not earlier and duration > 0 and start > duration):
             raise ValueError("Calibration start time must be inside the film")
         _corners(item.get("corners"))
         for key in ("width", "height"):
@@ -80,6 +87,16 @@ def validate_calibrations(set_obj: dict) -> None:
                 raise ValueError("Calibration error must give pixels and metres")
 
 
+def _one_of(value: object, allowed: set) -> bool:
+    return isinstance(value, str) and value in allowed
+
+
+def _kept_for(value: object) -> bool:
+    return value is None or (
+        isinstance(value, dict) and isinstance(value.get("id"), str) and _number(value.get("version"))
+    )
+
+
 def validate_point_sources(contact: dict) -> None:
     for key in ("originSource", "endSource", "ballSource"):
         source = contact.get(key)
@@ -87,13 +104,16 @@ def validate_point_sources(contact: dict) -> None:
             continue
         if not isinstance(source, dict):
             raise ValueError(f"Contact {key} must be an object or null")
-        pixel = source.get("pixel")
+        if any(name not in source for name in ("pixel", "calibrationId", "calibrationVersion")):
+            raise ValueError(f"Contact {key} is missing its pixel or calibration reference")
+        pixel = source["pixel"]
         if (
             (pixel is not None and not _pixel(pixel))
             or not _number(source.get("time"))
-            or source.get("pointType") not in POINT_TYPES
-            or source.get("from") not in COORDINATE_SOURCES
-            or source.get("review") not in REVIEW_STATES
+            or not _one_of(source.get("pointType"), POINT_TYPES)
+            or not _one_of(source.get("from"), COORDINATE_SOURCES)
+            or not _one_of(source.get("review"), REVIEW_STATES)
+            or not _kept_for(source.get("keptFor"))
         ):
             raise ValueError(f"Contact {key} is not a usable point source")
         cal_id = source.get("calibrationId")

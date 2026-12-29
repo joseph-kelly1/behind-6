@@ -99,3 +99,17 @@ def test_calibration_survives_save_reload_backup_and_restore(tmp_path):
     assert restored.status_code == 200, restored.text
     assert _saved(restored.json()) == expected
     assert _saved(dest.get_project()) == expected
+
+
+def test_a_calibration_from_earlier_film_never_blocks_a_save():
+    project = sample_project({"set-1": "vid_sample", "set-2": "vid_sample"})
+    set_obj = project["sets"][0]
+    set_obj["duration"] = 20
+    set_obj["calibrations"] = [{**CALIBRATION, "start": 50, "earlierFilm": True}]
+    validate_project(project)
+    set_obj["calibrations"] = [{**CALIBRATION, "start": 50}]
+    with pytest.raises(ValueError, match="inside the film"):
+        validate_project(project)
+    set_obj["calibrations"] = [{**CALIBRATION, "earlierFilm": "yes"}]
+    with pytest.raises(ValueError, match="earlierFilm"):
+        validate_project(project)

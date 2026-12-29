@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
+import sqlite3
+import sys
 from datetime import datetime, timezone
 from statistics import median
 
@@ -110,8 +111,12 @@ def _rally_at(set_obj: dict, time: float) -> dict | None:
     return next((rally for rally in rallies if rally["end"] == time), None)
 
 
+def _one_of(value: object, allowed: set) -> bool:
+    return isinstance(value, str) and value in allowed
+
+
 def _number(value: object, label: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= sys.float_info.max:
         raise HTTPException(status_code=400, detail=f"{label} must be a number of zero or more")
     return float(value)
 
@@ -123,7 +128,7 @@ def save_evaluation(store, body: dict) -> dict:
     project = store.get_project()
     set_obj = _find_set(project, body.get("setId"))
     side = body.get("side")
-    if side is not None and side not in SIDES:
+    if side is not None and not _one_of(side, SIDES):
         raise HTTPException(status_code=400, detail="side must be home or away")
     offset = _number(body.get("offset", 0), "offset")
     camera = body.get("camera", "")
@@ -255,11 +260,11 @@ def list_proposals(store, set_id: str | None, status: str | None, skill: str | N
 def _final_values(project: dict, proposed: dict, body: dict) -> dict:
     value = {key: body[key] if key in body else proposed[key] for key in ("time", "skill", "team", "playerId")}
     value["time"] = _number(value["time"], "time")
-    if value["skill"] not in SKILLS:
+    if not _one_of(value["skill"], SKILLS):
         raise HTTPException(status_code=400, detail="Choose a supported skill")
-    if value["team"] not in SIDES:
+    if not _one_of(value["team"], SIDES):
         raise HTTPException(status_code=400, detail="Choose a team")
-    if value["playerId"] is not None and value["playerId"] not in {p["id"] for p in project[value["team"]]["players"]}:
+    if value["playerId"] is not None and not _one_of(value["playerId"], {p["id"] for p in project[value["team"]]["players"]}):
         raise HTTPException(status_code=400, detail="Choose a player on that team, or unknown")
     return value
 
@@ -403,8 +408,10 @@ def metrics(store, set_id: str | None) -> dict:
             for contact in rally["contacts"]:
                 if contact.get("proposalId"):
                     continue
+                # A rejected suggestion was not usable, so the reviewer still had to find this contact.
                 covered = any(
-                    item["set_id"] == set_obj["id"] and value and value["skill"] == contact["skill"]
+                    item["set_id"] == set_obj["id"] and item["status"] != "rejected"
+                    and value and value["skill"] == contact["skill"]
                     and abs(value["time"] - contact["time"]) <= COVERED_SECONDS
                     for item in proposals for value in (item["proposed"], item["final"])
                 )
@@ -436,6 +443,41 @@ def export_proposals(store) -> dict:
         return {table: [dict(row) for row in conn.execute(f"SELECT * FROM {table}")] for table in _TABLES}
 
 
+def _finite(value: object) -> bool:
+    return type(value) in (int, float) and -sys.float_info.max <= value <= sys.float_info.max
+
+
+def _value_ok(value: object) -> bool:
+    """A proposed or final contact description, as the queue and the metrics read it."""
+    return (
+        isinstance(value, dict)
+        and _finite(value.get("time"))
+        and _one_of(value.get("skill"), SKILLS)
+        and "team" in value and (value["team"] is None or _one_of(value["team"], SIDES))
+        and "playerId" in value and isinstance(value["playerId"], (str, type(None)))
+    )
+
+
+def _row_ok(table: str, row: dict) -> bool:
+    if table == "proposal_runs":
+        return _finite(row["start"]) and _finite(row["end"]) and isinstance(row["camera"], str)
+    item = _decode(row)
+    evidence, previous = item["evidence"], item["previous"]
+    return (
+        isinstance(item["id"], str)
+        and isinstance(item["camera"], str)
+        and _one_of(item["status"], {"open", "accepted", "edited", "rejected"})
+        and _finite(item["confidence"])
+        and (item["seconds"] is None or _finite(item["seconds"]))
+        and (item["decision_seq"] is None or type(item["decision_seq"]) is int)
+        and _value_ok(item["proposed"])
+        and (item["final"] is None or _value_ok(item["final"]))
+        and isinstance(evidence, dict)
+        and isinstance(evidence.get("jerseyEvidence"), (dict, type(None)))
+        and (previous is None or {"confirmed", "complete", "setDigest"} <= set(previous))
+    )
+
+
 def checked_proposals(payload: dict) -> dict:
     """Reject a backup table that cannot be restored, before anything is written."""
     for table, columns in _TABLES.items():
@@ -447,12 +489,20 @@ def checked_proposals(payload: dict) -> dict:
                 raise ValueError(f"proposals.json has a bad row in {table}")
             if any(value is not None and not isinstance(value, (str, int, float)) for value in row.values()):
                 raise ValueError(f"proposals.json has a bad value in {table}")
-            if table == "proposals":
-                try:
-                    decoded = _decode(row)
-                    decoded["proposed"]["time"], decoded["proposed"]["skill"], decoded["evidence"].get("cue")
-                except (TypeError, KeyError, AttributeError, ValueError) as exc:
-                    raise ValueError("proposals.json has a bad suggestion") from exc
+            try:
+                usable = _row_ok(table, row)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("proposals.json has a bad suggestion") from exc
+            if not usable:
+                raise ValueError("proposals.json has a bad suggestion")
+    # A trial insert finds repeated ids, missing values and text the database cannot hold.
+    trial = sqlite3.connect(":memory:")
+    try:
+        replace_proposals(trial, payload)
+    except (sqlite3.Error, OverflowError, UnicodeError) as exc:
+        raise ValueError("proposals.json has repeated or unusable rows") from exc
+    finally:
+        trial.close()
     return payload
 
 

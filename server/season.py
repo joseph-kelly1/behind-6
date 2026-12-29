@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from threading import RLock
+from contextlib import contextmanager
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request
@@ -14,18 +14,26 @@ from scoring.season_analysis import analysis, contributing_plays, match_rows, pa
 from server.season_csv import build_season_csv
 from server.validate import validate_project
 
-_locks: dict[str, RLock] = {}
-
 
 def register_season_routes(app: FastAPI, resolve_store, require_access) -> None:
-    def lock_for(store) -> RLock:
-        key = str(store.db_path.resolve())
-        return _locks.setdefault(key, RLock())
-
-    def load(store) -> dict:
-        with store.connect() as conn:
+    @contextmanager
+    def database(store, write: bool = False):
+        """One transaction. A write holds SQLite's lock, so a second server process waits its turn."""
+        conn = store.connect()
+        conn.isolation_level = None
+        try:
             conn.execute("CREATE TABLE IF NOT EXISTS season_data (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT NOT NULL)")
-            row = conn.execute("SELECT body FROM season_data WHERE id = 1").fetchone()
+            if write:
+                conn.execute("BEGIN IMMEDIATE")
+            yield conn
+            if write:
+                conn.execute("COMMIT")
+        finally:
+            # Closing drops a transaction that did not commit.
+            conn.close()
+
+    def load(conn) -> dict:
+        row = conn.execute("SELECT body FROM season_data WHERE id = 1").fetchone()
         if row is None:
             return {"version": 1, "entries": [], "aliases": {}}
         try:
@@ -36,11 +44,13 @@ def register_season_routes(app: FastAPI, resolve_store, require_access) -> None:
         except (ValueError, TypeError) as exc:
             raise HTTPException(status_code=500, detail="Season data is damaged") from exc
 
-    def save(store, data: dict) -> None:
+    def save(conn, data: dict) -> None:
         body = json.dumps(data, ensure_ascii=False, sort_keys=True)
-        with store.connect() as conn:
-            conn.execute("CREATE TABLE IF NOT EXISTS season_data (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT NOT NULL)")
-            conn.execute("INSERT INTO season_data (id, body) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body", (body,))
+        conn.execute("INSERT INTO season_data (id, body) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body", (body,))
+
+    def read(store) -> dict:
+        with database(store) as conn:
+            return load(conn)
 
     def response(data: dict) -> dict:
         return {"tournaments": _tournaments(data["entries"], data.get("aliases", {})),
@@ -50,9 +60,7 @@ def register_season_routes(app: FastAPI, resolve_store, require_access) -> None:
     @app.get("/api/season")
     def get_season(request: Request):
         require_access(request, "read")
-        store = resolve_store(request)
-        with lock_for(store):
-            return response(load(store))
+        return response(read(resolve_store(request)))
 
     @app.post("/api/season/import")
     async def import_season(request: Request):
@@ -107,8 +115,8 @@ def register_season_routes(app: FastAPI, resolve_store, require_access) -> None:
                 current_digest = project_digest({**current_project, "sets": [{**item, "videoId": None} for item in current_project.get("sets", [])]})
         if current_digest:
             prepared = [({**entry, "matchKey": "current-project"} if entry["digest"] == current_digest else entry) for entry in prepared]
-        with lock_for(store):
-            data = load(store)
+        with database(store, write=True) as conn:
+            data = load(conn)
             for alias_key, canonical_id in aliases.items():
                 if canonical_id is None:
                     data["aliases"].pop(alias_key, None)
@@ -141,14 +149,12 @@ def register_season_routes(app: FastAPI, resolve_store, require_access) -> None:
                     json.dumps(data, ensure_ascii=False)
                 except (ValueError, TypeError, KeyError) as exc:
                     raise HTTPException(status_code=400, detail="Season import cannot be summarized") from exc
-                save(store, data)
+                save(conn, data)
             result = response(data)
             return {"imported": imported, "updated": updated, "skipped": skipped, **result}
 
     def stored(request: Request) -> dict:
-        store = resolve_store(request)
-        with lock_for(store):
-            return load(store)
+        return read(resolve_store(request))
 
     @app.get("/api/season/analysis")
     def season_analysis(request: Request):
@@ -193,22 +199,19 @@ def register_season_routes(app: FastAPI, resolve_store, require_access) -> None:
         played = body.get("playedAt")
         if played is not None and parse_date(played) != played:
             raise HTTPException(status_code=400, detail="Enter the date as YYYY-MM-DD")
-        with lock_for(store):
-            data = load(store)
+        with database(store, write=True) as conn:
+            data = load(conn)
             entry = next((item for item in data["entries"] if item["matchKey"] == body["matchKey"]), None)
             if entry is None:
                 raise HTTPException(status_code=404, detail="That match is not in the season")
             entry["playedAt"] = played
-            save(store, data)
+            save(conn, data)
         return {"matchKey": entry["matchKey"], "playedAt": played}
 
     @app.post("/api/season/export")
     def export_season(request: Request):
         require_access(request, "export")
-        store = resolve_store(request)
-        with lock_for(store):
-            data = load(store)
-            return {"format": "behind6-season", **data}
+        return {"format": "behind6-season", **read(resolve_store(request))}
 
     @app.post("/api/season/restore")
     async def restore_season(request: Request):
@@ -244,13 +247,13 @@ def register_season_routes(app: FastAPI, resolve_store, require_access) -> None:
         data = {"version": 1, "entries": entries, "aliases": body.get("aliases", {})}
         if not isinstance(data["aliases"], dict) or any(not isinstance(key, str) or not isinstance(value, str) for key, value in data["aliases"].items()):
             raise HTTPException(status_code=400, detail="Season bundle aliases are invalid")
-        with lock_for(store):
+        with database(store, write=True) as conn:
             try:
                 response(data)
                 json.dumps(data, ensure_ascii=False)
             except (ValueError, TypeError, KeyError) as exc:
                 raise HTTPException(status_code=400, detail="Season bundle cannot be summarized") from exc
-            save(store, data)
+            save(conn, data)
             return response(data)
 
 

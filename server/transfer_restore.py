@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,6 +21,9 @@ from server.transfer_archive import (
 )
 from server.validate import validate_project
 from server import vision_bridge
+
+# Room below and above for the revisions that merging history adds.
+MAX_REVISION = 2**62
 
 
 def restore_backup(store: Store, archive_path: Path, revision: int) -> dict:
@@ -48,6 +52,8 @@ def restore_backup(store: Store, archive_path: Path, revision: int) -> dict:
             checked_footage(footage)
         except ValueError as exc:
             raise ArchiveError(str(exc)) from exc
+    for film in films:
+        _check_film(film)
     include_media = bool(parsed["manifest"].get("includeMedia"))
     staging = Path(tempfile.mkdtemp(prefix="behind6-restore-"))
     try:
@@ -81,6 +87,24 @@ def restore_backup(store: Store, archive_path: Path, revision: int) -> dict:
         shutil.rmtree(staging, ignore_errors=True)
 
 
+def _check_film(film: object) -> None:
+    """Refuse film details that would only fail after the film was copied."""
+    if not isinstance(film, dict):
+        raise ArchiveError("Each film reference must be an object")
+    for key in ("sourceName", "playbackName"):
+        name = film.get(key)
+        if name and (not isinstance(name, str) or name in (".", "..") or "/" in name or "\\" in name):
+            raise ArchiveError("Film file names must be plain names")
+    times = film.get("times")
+    numbers = [film.get("duration"), film.get("fps"), *(times if isinstance(times, list) else [])]
+    if any(value is not None and not _finite(value) for value in numbers):
+        raise ArchiveError("Film timing in media.json must be numbers")
+
+
+def _finite(value: object) -> bool:
+    return type(value) in (int, float) and -sys.float_info.max <= value <= sys.float_info.max
+
+
 def _validated_history(payload: dict) -> list[dict]:
     revisions = payload.get("revisions")
     if not isinstance(revisions, list):
@@ -93,7 +117,7 @@ def _validated_history(payload: dict) -> list[dict]:
             validate_project(item["project"])
         except ValueError as exc:
             raise ArchiveError(str(exc)) from exc
-        if not isinstance(item.get("revision"), int):
+        if type(item.get("revision")) is not int or not -MAX_REVISION < item["revision"] < MAX_REVISION:
             raise ArchiveError("History revision must be an integer")
         cleaned.append(item)
     return cleaned

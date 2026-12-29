@@ -65,3 +65,5 @@ A missing playback copy answers 404 with a message that says whether to rebuild 
 ## Backups
 
 A backup holds `footage.json` with the records of the films the project uses. A restore writes them under the restored film ids. A `not_allowed` already on the destination for that film stays. A backup without `footage.json` restores as before.
+
+A restore checks the project, history, `media.json`, `footage.json` and `proposals.json` before it copies film or changes a record. A backup that fails a check answers 400 and changes nothing.

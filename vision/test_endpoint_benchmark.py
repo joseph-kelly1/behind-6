@@ -31,3 +31,14 @@ def test_nothing_measured_is_unavailable_and_nothing_marked_has_no_rows():
     assert endpoint_benchmark.compare(empty, marked, {})["rows"] == []
     with pytest.raises(ValueError, match="sets list"):
         endpoint_benchmark.compare({}, empty, {})
+
+
+@pytest.mark.parametrize("measured,decision", [(1, "not enough measured points"), (8, "not enough measured points"), (9, "pass")])
+def test_a_pass_needs_enough_of_the_marked_points(measured, decision):
+    def export(count):
+        contacts = [{"id": str(index), "skill": "dig", "end": {"x": 1, "y": 2}} for index in range(count)]
+        return {"sets": [{"id": "s", "rallies": [{"contacts": contacts}]}]}
+
+    result = endpoint_benchmark.compare(export(10), export(measured), {})
+    assert result["minimumMeasuredShare"] == 0.9
+    assert result["rows"][0]["decision"] == decision

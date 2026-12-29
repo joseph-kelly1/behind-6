@@ -2,6 +2,7 @@ import { newId } from '../ids.ts'
 import type { Contact, LineupChange, MatchSet, Player, Project, Rally, Side, Skill, Team } from '../schema.ts'
 import { syncLinkedEnds } from './court.ts'
 import { scoreSet } from './score.ts'
+import { markEarlierFilm } from './calibration.ts'
 
 export function teamOf(project: Project, side: Side): Team {
   return side === 'home' ? project.home : project.away
@@ -107,12 +108,8 @@ export function updateContact(set: MatchSet, rallyId: string, contactId: string,
 }
 
 export function relinkVideo(set: MatchSet, videoId: string, duration: number, fps: number): MatchSet {
-  return {
-    ...set,
-    videoId,
-    duration,
-    fps,
-  }
+  const next = { ...set, videoId, duration, fps }
+  return videoId === set.videoId ? next : markEarlierFilm(next)
 }
 
 export function addContact(

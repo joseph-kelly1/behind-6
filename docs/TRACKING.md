@@ -69,7 +69,7 @@ Undo removes the added contact and reopens the suggestion. It confirms the rally
 
 ### Results
 
-Precision is the share of decided suggestions accepted unchanged, compared with the 90 percent pilot target. Below 20 decisions for a camera and skill, the verdict reads "not enough reviewed suggestions". Missed counts tagged contacts that no suggestion of the same skill covered within 0.5 seconds, inside the observed time range. It includes contacts tagged before the suggestions were saved. Median seconds counts the time from first focusing a suggestion to deciding it. These numbers describe one club's reviewed suggestions and camera labels.
+Precision is the share of decided suggestions accepted unchanged, compared with the 90 percent pilot target. Below 20 decisions for a camera and skill, the verdict reads "not enough reviewed suggestions". Missed counts tagged contacts that no open, accepted or edited suggestion of the same skill covered within 0.5 seconds, inside the observed time range. A rejected suggestion covers nothing. If a reviewer rejects a suggestion and tags a contact of that skill at that time by hand, the report counts one rejected and one missed. It includes contacts tagged before the suggestions were saved. Median seconds counts the time from first focusing a suggestion to deciding it. These numbers describe one club's reviewed suggestions and camera labels.
 
 ### Backup
 

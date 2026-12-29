@@ -1,6 +1,7 @@
 import { useEffect, useState, type Dispatch, type MouseEvent, type RefObject, type SetStateAction } from 'react'
 import {
   activeCalibration,
+  confirmEarlierFilm,
   CORNER_NAMES,
   cornersProblem,
   endFollowsNext,
@@ -73,6 +74,20 @@ export function useCalibration(input: Input) {
     setMarking(true)
   }
 
+  function confirmEarlier() {
+    const size = filmSize()
+    if (!set || !canEdit) return
+    if (!size) {
+      input.onError('The film has not loaded yet. Wait for the picture, then confirm again.')
+      return
+    }
+    const next = confirmEarlierFilm(set, size)
+    input.onChange(next)
+    const left = (next.calibrations ?? []).filter((item) => item.earlierFilm).length
+    if (left > 0) input.onError(`${left} earlier calibrations do not fit this film. Remove them or mark the corners again.`)
+    else input.onStatus('Calibrations confirmed for this film. Check that the projected lines sit on the court.')
+  }
+
   function saveCorners(next: Pixel[], start: number | null) {
     const size = filmSize()
     if (!set || !canEdit) return
@@ -87,7 +102,7 @@ export function useCalibration(input: Input) {
     }
     const now = filmTime()
     const existing =
-      start === null ? activeCalibration(set, now) : (set.calibrations ?? []).find((item) => Math.abs(item.start - start) < 0.001)
+      start === null ? activeCalibration(set, now) : (set.calibrations ?? []).find((item) => !item.earlierFilm && Math.abs(item.start - start) < 0.001)
     // The first map covers the film from the beginning.
     const from = existing?.start ?? ((set.calibrations ?? []).length === 0 ? 0 : (start ?? 0))
     input.onChange(saveCalibration(set, { id: existing?.id, start: from, corners: next, size }))
@@ -196,6 +211,7 @@ export function useCalibration(input: Input) {
       setDraft(null)
     },
     filmSize,
+    confirmEarlier,
     onVideoClick,
   }
 }

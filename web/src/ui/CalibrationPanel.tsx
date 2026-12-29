@@ -110,9 +110,15 @@ export function CalibrationPanel({ control, onChange, onOpen }: Props) {
           })}
         </>
       ) : null}
+      {calibrations.some((item) => item.earlierFilm) ? (
+        <div className="stack">
+          <p className="hint">Some calibrations were made for the earlier film. The app does not use them. If this is the same film, confirm them.</p>
+          <button disabled={!canEdit || !set.videoId} onClick={control.confirmEarlier}>Use earlier calibrations for this film</button>
+        </div>
+      ) : null}
       {calibrations.map((item) => (
         <div className="row" key={item.id}>
-          <span className="hint">From {item.start.toFixed(2)}s, version {item.version}</span>
+          <span className="hint">From {item.start.toFixed(2)}s, version {item.version}{item.earlierFilm ? ', made for the earlier film' : ''}</span>
           <button aria-label={`Remove calibration from ${item.start.toFixed(2)}s`} disabled={!canEdit} onClick={() => onChange(removeCalibration(set, item.id))}>Remove</button>
         </div>
       ))}
