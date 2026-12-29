@@ -1,7 +1,8 @@
-import { useState, type KeyboardEvent, type MouseEvent } from 'react'
-import { courtToSvg, resolvedEnd, SVG, svgToCourt, toDisplayPoint, type CourtView } from '../domain/court.ts'
-import { pathsNearPoint, type HitPath } from '../domain/courtHit.ts'
-import type { Contact, MatchSet, Point, Side } from '../schema.ts'
+import { useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
+import { courtToSvg, SVG, svgToCourt, toDisplayPoint, type CourtView } from '../domain/court.ts'
+import { pathsNearPoint, type HitPath, type SvgPoint } from '../domain/courtHit.ts'
+import type { Area, CourtEvent } from '../domain/courtReport.ts'
+import type { Contact, Point, Side } from '../schema.ts'
 
 const COLORS: Record<string, string> = {
   kill: '#007151',
@@ -12,15 +13,16 @@ const COLORS: Record<string, string> = {
   play: '#d7ece8',
 }
 
-export type CourtPath = {
-  rallyId: string
-  contact: Contact
-  end: Point | null
-  near?: Side
+export type OpenTarget = 'rally' | 'contact'
+
+export type CourtPath = CourtEvent & {
+  /** Contact order, shown in full rally mode. */
+  number?: number
+  current?: boolean
 }
 
 type Props = {
-  set: MatchSet
+  near: Side
   paths: CourtPath[]
   selectedRallyId: string | null
   selectedContactId: string | null
@@ -28,35 +30,116 @@ type Props = {
   homeName: string
   awayName: string
   edit: boolean
+  drawArea: boolean
+  area: Area | null
   describePath: (path: CourtPath) => string
-  onSelect: (rallyId: string, contactId: string) => void
+  onOpen: (path: CourtPath, target: OpenTarget) => void
+  onShowRally: (path: CourtPath) => void
   onPlace: (point: Point) => void
+  onArea: (from: Point, to: Point) => void
 }
 
 function pathColor(contact: Contact): string {
-  if (contact.skill === 'dig') return COLORS.dig
-  if (contact.skill === 'block') return COLORS.block
-  return COLORS[contact.outcome] ?? COLORS.play
+  if (contact.skill === 'dig') return COLORS.dig!
+  if (contact.skill === 'block') return COLORS.block!
+  return COLORS[contact.outcome] ?? COLORS.play!
 }
 
-function toSvg(point: Point, near: Side, view: CourtView) {
-  return courtToSvg(toDisplayPoint(point, near, view))
+type Drawn = { point: SvgPoint; estimated: boolean }
+
+function drawn(point: Point | null, near: Side, view: CourtView): Drawn | null {
+  return point ? { point: courtToSvg(toDisplayPoint(point, near, view)), estimated: point.estimated === true } : null
 }
 
-function hitGeometry(path: CourtPath, near: Side, view: CourtView): HitPath | null {
-  if (!path.contact.origin) {
-    return null
-  }
-  return {
-    rallyId: path.rallyId,
-    contactId: path.contact.id,
-    start: toSvg(path.contact.origin, near, view),
-    end: path.end ? toSvg(path.end, near, view) : null,
-  }
+function hitGeometry(path: CourtPath, view: CourtView): HitPath | null {
+  const start = drawn(path.shape.start, path.near, view)?.point
+  const via = drawn(path.shape.via, path.near, view)?.point
+  const end = drawn(path.shape.end, path.near, view)?.point
+  const first = start ?? end
+  if (!first) return null
+  return { rallyId: path.rally.id, contactId: path.key, start: first, via: start ? via : null, end: start ? end ?? null : null }
+}
+
+function Path({ path, view, active, dim, label, onOpen }: {
+  path: CourtPath
+  view: CourtView
+  active: boolean
+  dim: boolean
+  label: string
+  onOpen: Props['onOpen']
+}) {
+  const start = drawn(path.shape.start, path.near, view)
+  const via = drawn(path.shape.via, path.near, view)
+  const end = drawn(path.shape.end, path.near, view)
+  const first = start ?? end
+  if (!first) return null
+  const ink = pathColor(path.contact)
+  const points = [start, via, end].filter((item): item is Drawn => item !== null)
+  const segments = start ? points.slice(1).map((to, index) => ({ from: points[index]!, to })) : []
+  const last = segments.at(-1)
+  const angle = last ? (Math.atan2(last.to.point.y - last.from.point.y, last.to.point.x - last.from.point.x) * 180) / Math.PI : 0
+  const estimate = segments.find((segment) => segment.from.estimated || segment.to.estimated)
+  const labelAt = estimate
+    ? { x: (estimate.from.point.x + estimate.to.point.x) / 2, y: (estimate.from.point.y + estimate.to.point.y) / 2 }
+    : first.estimated ? first.point : null
+  return (
+    <g
+      data-rally={path.rally.id}
+      data-contact={path.contact.id}
+      data-current={path.current ? 'true' : undefined}
+      tabIndex={0}
+      role="button"
+      aria-label={label}
+      opacity={dim ? 0.16 : 1}
+      onKeyDown={(event: KeyboardEvent<SVGGElement>) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onOpen(path, event.shiftKey ? 'contact' : 'rally')
+        }
+      }}
+    >
+      {segments.map((segment, index) => {
+        const d = `M${segment.from.point.x} ${segment.from.point.y} L${segment.to.point.x} ${segment.to.point.y}`
+        const dashed = segment.from.estimated || segment.to.estimated
+        return (
+          <g key={index}>
+            <path d={d} stroke="transparent" strokeWidth="6" fill="none" />
+            {path.current ? <path d={d} stroke="#ffd447" strokeWidth="11" fill="none" /> : null}
+            <path d={d} stroke="white" opacity=".65" fill="none" strokeWidth="4.6" />
+            <path d={d} data-segment stroke={ink} fill="none" strokeWidth={active ? 3.8 : 2.5} strokeDasharray={dashed ? '7 5' : undefined} />
+          </g>
+        )
+      })}
+      {start ? <circle cx={start.point.x} cy={start.point.y} r="4.5" stroke={ink} strokeWidth="2.3" fill="white" /> : null}
+      {via ? <rect data-bend x={via.point.x - 4} y={via.point.y - 4} width="8" height="8" fill="white" stroke={COLORS.block} strokeWidth="2" /> : null}
+      {last ? <path transform={`translate(${last.to.point.x} ${last.to.point.y}) rotate(${angle})`} d="M0 0L-11 -5L-9 0L-11 5Z" fill={ink} stroke={ink} /> : null}
+      {end && path.shape.endKind === 'dig' ? (
+        <path d={`M${end.point.x} ${end.point.y - 6}l6 6l-6 6l-6 -6Z`} fill="none" stroke={COLORS.dig} strokeWidth="2">
+          <title>Dig contact. An observed endpoint, not a landing spot.</title>
+        </path>
+      ) : null}
+      {!end ? (
+        <text data-missing="end" x={first.point.x + 9} y={first.point.y - 6} fill="white" stroke="#143439" strokeWidth="3" paintOrder="stroke" fontSize="11">no endpoint</text>
+      ) : null}
+      {!start && end ? (
+        <g data-missing="start">
+          <circle cx={end.point.x} cy={end.point.y} r="4.5" fill="none" stroke={ink} strokeWidth="2.3" strokeDasharray="2 2" />
+          <text x={end.point.x + 9} y={end.point.y - 6} fill="white" stroke="#143439" strokeWidth="3" paintOrder="stroke" fontSize="11">no start</text>
+        </g>
+      ) : null}
+      {labelAt ? (
+        <text data-estimate x={labelAt.x + 4} y={labelAt.y + 14} fill="white" stroke="#143439" strokeWidth="3" paintOrder="stroke" fontSize="11">estimate</text>
+      ) : null}
+      {path.number ? (
+        <text x={first.point.x} y={first.point.y - 9} textAnchor="middle" fill="white" stroke="#143439" strokeWidth="3" paintOrder="stroke" fontSize="13" fontWeight="700">{path.number}</text>
+      ) : null}
+      {active && last ? <circle cx={last.to.point.x} cy={last.to.point.y} r="9" stroke={ink} strokeWidth="2" fill="none" /> : null}
+    </g>
+  )
 }
 
 export function CourtDiagram({
-  set,
+  near,
   paths,
   selectedRallyId,
   selectedContactId,
@@ -64,24 +147,38 @@ export function CourtDiagram({
   homeName,
   awayName,
   edit,
+  drawArea,
+  area,
   describePath,
-  onSelect,
+  onOpen,
+  onShowRally,
   onPlace,
+  onArea,
 }: Props) {
-  const leftName = view === 'team' || set.near === 'home' ? homeName : awayName
-  const rightName = view === 'team' || set.near === 'home' ? awayName : homeName
+  const leftName = view === 'team' || near === 'home' ? homeName : awayName
+  const rightName = view === 'team' || near === 'home' ? awayName : homeName
   const [choices, setChoices] = useState<CourtPath[] | null>(null)
+  const anchor = useRef<Point | null>(null)
 
   function svgPoint(event: MouseEvent<SVGSVGElement>) {
-    const svg = event.currentTarget
-    const rect = svg.getBoundingClientRect()
+    const rect = event.currentTarget.getBoundingClientRect()
     return {
       x: ((event.clientX - rect.left) / rect.width) * SVG.width,
       y: ((event.clientY - rect.top) / rect.height) * SVG.height,
     }
   }
 
+  function courtPoint(event: MouseEvent<SVGSVGElement>): Point {
+    const point = svgPoint(event)
+    return svgToCourt(point.x, point.y)
+  }
+
+  function drag(event: PointerEvent<SVGSVGElement>) {
+    if (anchor.current) onArea(anchor.current, courtPoint(event))
+  }
+
   function handleClick(event: MouseEvent<SVGSVGElement>) {
+    if (drawArea) return
     const point = svgPoint(event)
     if (edit) {
       setChoices(null)
@@ -89,37 +186,40 @@ export function CourtDiagram({
       return
     }
     const geometry = paths
-      .map((path) => hitGeometry(path, path.near ?? set.near, view))
+      .map((path) => hitGeometry(path, view))
       .filter((item): item is HitPath => item !== null)
-    const hits = pathsNearPoint(geometry, point)
-    const matched = hits
-      .map((hit) => paths.find((path) => path.contact.id === hit.contactId))
+    const matched = pathsNearPoint(geometry, point)
+      .map((hit) => paths.find((path) => path.key === hit.contactId))
       .filter((path): path is CourtPath => path !== undefined)
     if (matched.length === 1 && matched[0]) {
       setChoices(null)
-      onSelect(matched[0].rallyId, matched[0].contact.id)
+      onOpen(matched[0], event.shiftKey ? 'contact' : 'rally')
       return
     }
-    if (matched.length > 1) {
-      setChoices(matched)
-      return
-    }
-    setChoices(null)
+    setChoices(matched.length > 1 ? matched : null)
   }
 
-  function choose(path: CourtPath) {
-    setChoices(null)
-    onSelect(path.rallyId, path.contact.id)
-  }
+  const from = area ? courtToSvg({ x: area.x1, y: area.y1 }) : null
+  const to = area ? courtToSvg({ x: area.x2, y: area.y2 }) : null
 
   return (
     <div className="court-wrap">
       <svg
-        className="court-svg"
+        className={drawArea ? 'court-svg drawing' : 'court-svg'}
         viewBox={`0 0 ${SVG.width} ${SVG.height}`}
         role="group"
         aria-label="Volleyball court with editable paths"
         onClick={handleClick}
+        onPointerDown={(event) => {
+          if (!drawArea) return
+          anchor.current = courtPoint(event)
+          event.currentTarget.setPointerCapture?.(event.pointerId)
+        }}
+        onPointerMove={drag}
+        onPointerUp={(event) => {
+          drag(event)
+          anchor.current = null
+        }}
       >
         <defs>
           <pattern id="wood" width="150" height="48" patternUnits="userSpaceOnUse">
@@ -139,50 +239,39 @@ export function CourtDiagram({
           <text x="205" y="31">{leftName.toUpperCase()}</text>
           <text x="475" y="31">{rightName.toUpperCase()}</text>
         </g>
-        {[...paths].sort((a, b) => b.contact.time - a.contact.time).map((path) => {
-          if (!path.contact.origin) {
-            return null
-          }
-          const start = toSvg(path.contact.origin, path.near ?? set.near, view)
-          const endPoint = path.end
-          const end = endPoint ? toSvg(endPoint, path.near ?? set.near, view) : null
-          const active = path.rallyId === selectedRallyId && (!selectedContactId || path.contact.id === selectedContactId)
-          const dim = selectedRallyId !== null && path.rallyId !== selectedRallyId
-          const ink = pathColor(path.contact)
-          const angle = end ? (Math.atan2(end.y - start.y, end.x - start.x) * 180) / Math.PI : 0
-          const d = end ? `M${start.x} ${start.y} L${end.x} ${end.y}` : `M${start.x} ${start.y}`
-          return (
-            <g
-              key={path.contact.id}
-              data-rally={path.rallyId}
-              data-contact={path.contact.id}
-              tabIndex={0}
-              role="button"
-              aria-label={`${path.contact.skill} ${path.contact.outcome}`}
-              opacity={dim ? 0.16 : 1}
-              onKeyDown={(event: KeyboardEvent<SVGGElement>) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault()
-                  onSelect(path.rallyId, path.contact.id)
-                }
-              }}
-            >
-              {end ? <path d={d} stroke="transparent" strokeWidth="6" fill="none" /> : null}
-              {end ? <path d={d} stroke="white" opacity=".65" fill="none" strokeWidth="4.6" /> : null}
-              {end ? <path d={d} stroke={ink} fill="none" strokeWidth={active ? 3.8 : 2.5} /> : null}
-              <circle cx={start.x} cy={start.y} r="4.5" stroke={ink} strokeWidth="2.3" fill="white" />
-              {end ? <path transform={`translate(${end.x} ${end.y}) rotate(${angle})`} d="M0 0L-11 -5L-9 0L-11 5Z" fill={ink} stroke={ink} /> : null}
-              {active && end ? <circle cx={end.x} cy={end.y} r="9" stroke={ink} strokeWidth="2" fill="none" /> : null}
-            </g>
-          )
-        })}
+        {from && to ? (
+          <rect
+            data-area
+            x={Math.min(from.x, to.x)}
+            y={Math.min(from.y, to.y)}
+            width={Math.abs(to.x - from.x)}
+            height={Math.abs(to.y - from.y)}
+            fill="#ffd447"
+            fillOpacity=".25"
+            stroke="#143439"
+            strokeWidth="2"
+            strokeDasharray="5 3"
+          />
+        ) : null}
+        {[...paths].sort((a, b) => Number(a.current ?? false) - Number(b.current ?? false) || b.contact.time - a.contact.time).map((path) => (
+          <Path
+            key={path.key}
+            path={path}
+            view={view}
+            active={path.rally.id === selectedRallyId && (!selectedContactId || path.contact.id === selectedContactId)}
+            dim={selectedRallyId !== null && path.rally.id !== selectedRallyId}
+            label={describePath(path)}
+            onOpen={onOpen}
+          />
+        ))}
       </svg>
       {choices && choices.length > 1 ? (
         <div className="event-list overlap-list" role="list" aria-label="Matching plays">
           <p className="hint">Several paths meet here. Choose the rally and contact to open.</p>
           {choices.map((path) => (
-            <div key={path.contact.id} role="listitem">
-              <button onClick={() => choose(path)}>{describePath(path)}</button>
+            <div key={path.key} role="listitem" className="event-row">
+              <button onClick={() => { setChoices(null); onOpen(path, 'rally') }}>{describePath(path)}</button>
+              <EventActions path={path} onOpen={onOpen} onShowRally={(item) => { setChoices(null); onShowRally(item) }} />
             </div>
           ))}
         </div>
@@ -191,16 +280,26 @@ export function CourtDiagram({
   )
 }
 
-export function pathsForSet(set: MatchSet, contacts: Contact[] | null, rallyId?: string | null, nearByRally?: Record<string, Side>): CourtPath[] {
-  const rallies = rallyId ? set.rallies.filter((rally) => rally.id === rallyId) : set.rallies
-  return rallies.flatMap((rally) =>
-    rally.contacts
-      .filter((contact) => (contacts ? contacts.some((item) => item.id === contact.id) : contact.skill === 'attack' || contact.skill === 'serve'))
-      .map((contact) => ({
-        rallyId: rally.id,
-        contact,
-        end: resolvedEnd(contact, rally.contacts),
-        near: nearByRally?.[rally.id] ?? set.near,
-      })),
+export function EventActions({ path, onOpen, onShowRally }: {
+  path: CourtPath
+  onOpen: Props['onOpen']
+  onShowRally: Props['onShowRally']
+}) {
+  const where = `${path.set.name} rally ${path.rallyNumber}`
+  return (
+    <>
+      <button
+        aria-label={`Open contact at ${path.contact.time.toFixed(2)}s in ${where}`}
+        onClick={() => onOpen(path, 'contact')}
+      >
+        Open contact
+      </button>
+      <button
+        aria-label={`Show ${where} on court, from the contact at ${path.contact.time.toFixed(2)}s`}
+        onClick={() => onShowRally(path)}
+      >
+        Show rally on court
+      </button>
+    </>
   )
 }

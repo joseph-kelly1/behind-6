@@ -1,3 +1,4 @@
+import { attackTypeOf, killKindFor, passGradeFor, type KillKind, type PassGrade } from './attack.ts'
 import { scoreSet } from './score.ts'
 import type { Contact, MatchSet, Project, Rally, SavedFilter, Side, Skill } from '../schema.ts'
 
@@ -13,6 +14,10 @@ export type FilterCriteria = {
   confirmedOnly?: boolean
   result?: 'scored' | 'conceded'
   side?: Side
+  passGrade?: PassGrade
+  attackType?: string
+  killKind?: KillKind
+  onCourt?: string[]
 }
 
 export type RallyMatch = {
@@ -43,10 +48,21 @@ function asCriteria(value: SavedFilter['criteria'] | FilterCriteria): FilterCrit
   if (typeof value.confirmedOnly === 'boolean') criteria.confirmedOnly = value.confirmedOnly
   if (value.result === 'scored' || value.result === 'conceded') criteria.result = value.result
   if (value.side === 'home' || value.side === 'away') criteria.side = value.side
+  const grade = value.passGrade
+  if (grade === '0' || grade === '1' || grade === '2' || grade === '3' || grade === 'ungraded') criteria.passGrade = grade
+  if (typeof value.attackType === 'string') criteria.attackType = value.attackType
+  if (value.killKind === 'floor' || value.killKind === 'block') criteria.killKind = value.killKind
+  if (Array.isArray(value.onCourt)) {
+    const ids = value.onCourt.filter((id): id is string => typeof id === 'string')
+    if (ids.length > 0) criteria.onCourt = ids
+  }
   return criteria
 }
 
-function contactMatches(contact: Contact, criteria: FilterCriteria, rotation: number): boolean {
+function contactMatches(contact: Contact, rally: Rally, criteria: FilterCriteria, rotation: number): boolean {
+  if (criteria.passGrade && passGradeFor(rally.contacts, contact) !== criteria.passGrade) return false
+  if (criteria.attackType && (contact.skill !== 'attack' || attackTypeOf(contact) !== criteria.attackType)) return false
+  if (criteria.killKind && killKindFor(rally.contacts, contact) !== criteria.killKind) return false
   if (criteria.team && contact.team !== criteria.team) return false
   if (criteria.playerId === 'unknown' && contact.playerId !== null) return false
   if (criteria.playerId && criteria.playerId !== 'unknown' && contact.playerId !== criteria.playerId) return false
@@ -89,11 +105,17 @@ export function matchingRallies(project: Project, raw: SavedFilter['criteria'] |
         continue
       }
       const row = scored.rows.find((item) => item.rallyId === rally.id)
+      if (criteria.onCourt) {
+        const onCourt = [...(row?.homeLineup ?? set.homeLineup), ...(row?.awayLineup ?? set.awayLineup)]
+        if (!criteria.onCourt.every((id) => onCourt.includes(id))) {
+          continue
+        }
+      }
       const contacts = rally.contacts.filter((contact) => {
         const rotationTeam = criteria.rotationSide ?? contact.team
         const rotation =
           rotationTeam === 'home' ? (row?.homeRotation ?? set.homeRotation) : (row?.awayRotation ?? set.awayRotation)
-        return contactMatches(contact, criteria, rotation)
+        return contactMatches(contact, rally, criteria, rotation)
       })
       const hasContactFilter = Boolean(
         criteria.team ||
@@ -101,7 +123,10 @@ export function matchingRallies(project: Project, raw: SavedFilter['criteria'] |
           criteria.skill ||
           criteria.outcome ||
           criteria.phase ||
-          criteria.rotation,
+          criteria.rotation ||
+          criteria.passGrade ||
+          criteria.attackType ||
+          criteria.killKind,
       )
       if (hasContactFilter && contacts.length === 0) {
         continue

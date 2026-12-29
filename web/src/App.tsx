@@ -46,7 +46,8 @@ import {
   LOCAL_SESSION,
   needsClubLogin,
 } from './domain/access.ts'
-import { fromDisplayPoint, resolvedEnd, type CourtView } from './domain/court.ts'
+import { resolvedEnd, type CourtView } from './domain/court.ts'
+import { DEFAULT_COURT, type CourtSelection } from './domain/courtReport.ts'
 import { matchingRallies, saveFilter, uniqueRallyIntervals, type FilterCriteria } from './domain/filters.ts'
 import { matchStats, type MatchStats } from './domain/matchStats.ts'
 import {
@@ -86,7 +87,9 @@ import { courtClickPatch } from './domain/calibration.ts'
 import { CalibrationOverlay } from './ui/CalibrationOverlay.tsx'
 import { CalibrationPanel } from './ui/CalibrationPanel.tsx'
 import { useCalibration } from './ui/useCalibration.ts'
-import { CourtDiagram, pathsForSet } from './ui/CourtDiagram.tsx'
+import type { OpenTarget } from './ui/CourtDiagram.tsx'
+import { CourtCriteriaNote } from './ui/CourtFilters.tsx'
+import { CourtReport } from './ui/CourtReport.tsx'
 import { HistoryPanel } from './ui/HistoryPanel.tsx'
 import { localOrRemoteStats, MatchStatsPanel } from './ui/MatchStatsPanel.tsx'
 import { SkillEditor } from './ui/SkillEditor.tsx'
@@ -128,8 +131,7 @@ export default function App() {
   const [playhead, setPlayhead] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [courtView, setCourtView] = useState<CourtView>('team')
-  const [pathSkill, setPathSkill] = useState<Skill | 'all'>('attack')
-  const [pathTeam, setPathTeam] = useState<Side | 'both'>('both')
+  const [court, setCourt] = useState<CourtSelection>(DEFAULT_COURT)
   const [editCourt, setEditCourt] = useState(false)
   const [placeEnd, setPlaceEnd] = useState(false)
   const [undo, setUndo] = useState<Project[]>([])
@@ -342,6 +344,9 @@ export default function App() {
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (view === 'tracking' || view === 'providers' || view === 'season' || !project || !currentSet || isTypingTarget(event.target)) {
+        return
+      }
+      if (view === 'court' && (event.key === ' ' || event.key === 'Enter')) {
         return
       }
       if (event.key === ' ' || event.key === 'k') {
@@ -804,10 +809,27 @@ export default function App() {
     }
   }
 
-  function placeCourtPoint(display: { x: number; y: number }) {
+  function focusCourtRally(nextSetId: string, nextRallyId: string, time: number) {
+    setSetId(nextSetId)
+    setRallyId(nextRallyId)
+    setContactId(null)
+    setPlayhead(time)
+    setPlaying(false)
+    pendingSeek.current = time
+  }
+
+  function openFromCourt(nextSetId: string, nextRallyId: string, nextContactId: string, target: OpenTarget) {
+    const rally = project?.sets.find((set) => set.id === nextSetId)?.rallies.find((item) => item.id === nextRallyId)
+    const contact = rally?.contacts.find((item) => item.id === nextContactId)
+    if (!rally || !contact) return
+    focusCourtRally(nextSetId, nextRallyId, target === 'contact' ? contact.time : rally.start)
+    setContactId(nextContactId)
+    setView('review')
+  }
+
+  function placeCourtPoint(point: { x: number; y: number }) {
     if (!project || !currentSet || !currentRally || !currentContact) return
     if (!canEditProject(sessionRef.current)) return
-    const point = fromDisplayPoint(display, currentRowNear(), courtView)
     const patch = courtClickPatch(currentContact, placeEnd ? 'end' : 'origin', point)
     mutateSet(updateContact(currentSet, currentRally.id, currentContact.id, patch))
   }
@@ -895,11 +917,6 @@ export default function App() {
   const onCourtIds = currentContact
     ? (currentContact.team === 'home' ? currentRow?.homeLineup : currentRow?.awayLineup) ?? (currentContact.team === 'home' ? currentSet.homeLineup : currentSet.awayLineup)
     : []
-  const nearByRally = Object.fromEntries(scored.rows.map((row) => [row.rallyId, row.near]))
-
-  function currentRowNear(): Side {
-    return rallyNear
-  }
 
   function openRallyId(rallyId: string) {
     if (!project) return
@@ -962,16 +979,6 @@ export default function App() {
     }
   }
 
-  const visiblePaths = pathsForSet(
-    currentSet,
-    pathSkill === 'all'
-      ? currentSet.rallies.flatMap((rally) => rally.contacts.filter((contact) => pathTeam === 'both' || contact.team === pathTeam))
-      : currentSet.rallies.flatMap((rally) =>
-          rally.contacts.filter((contact) => contact.skill === pathSkill && (pathTeam === 'both' || contact.team === pathTeam)),
-        ),
-    null,
-    nearByRally,
-  )
   const navViews: View[] = [
     'review', 'court', 'report', 'team', 'backup',
     ...(source === 'api' && canEdit ? ['tracking' as View] : []),
@@ -1383,69 +1390,30 @@ export default function App() {
 
       {view === 'court' ? (
         <section className="court-panel">
-          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
-            <div className="nav">
-              <button aria-pressed={pathTeam === 'home'} onClick={() => setPathTeam('home')}>{project.home.name} paths</button>
-              <button aria-pressed={pathTeam === 'away'} onClick={() => setPathTeam('away')}>{project.away.name} paths</button>
-              <button aria-pressed={pathTeam === 'both'} onClick={() => setPathTeam('both')}>Both sides</button>
-            </div>
-            <div className="row">
-              <select value={pathSkill} onChange={(event) => setPathSkill(event.target.value as Skill | 'all')} aria-label="Path skill">
-                <option value="attack">Attacks</option>
-                <option value="serve">Serves</option>
-                <option value="dig">Digs</option>
-                <option value="all">Full contacts</option>
-              </select>
-              <button aria-pressed={courtView === 'team'} onClick={() => setCourtView('team')}>Team view</button>
-              <button aria-pressed={courtView === 'camera'} onClick={() => setCourtView('camera')}>Camera view</button>
-              <button aria-pressed={editCourt} onClick={() => setEditCourt((value) => !value)} disabled={!canEdit}>{editCourt ? 'Editing court' : 'Select paths'}</button>
-            </div>
-          </div>
           <p className="hint">
             {rallyNear === 'home' ? project.home.name : project.away.name} is on the near side for this rally.
             {currentRow ? ` ${project.home.name} rotation ${currentRow.homeRotation}, ${project.away.name} rotation ${currentRow.awayRotation}.` : ''}
           </p>
-          <CourtDiagram
-            set={{ ...currentSet, near: rallyNear }}
-            paths={visiblePaths}
-            selectedRallyId={rallyId}
-            selectedContactId={contactId}
+          <CourtReport
+            project={project}
+            set={currentSet}
+            selection={court}
             view={courtView}
-            homeName={project.home.name}
-            awayName={project.away.name}
-            edit={editCourt && canEdit}
-            describePath={(path) => {
-              const rallyIndex = currentSet.rallies.findIndex((item) => item.id === path.rallyId) + 1
-              return `Rally ${rallyIndex} · ${path.contact.time.toFixed(2)}s · ${path.contact.skill} · ${path.contact.outcome} · ${playerLabel(project, path.contact.team, path.contact.playerId)}`
-            }}
-            onSelect={(nextRally, nextContact) => {
-              const rally = currentSet.rallies.find((item) => item.id === nextRally)
-              if (rally) {
-                selectRally(rally)
-                setContactId(nextContact)
-                setView('review')
-              }
-            }}
+            edit={editCourt}
+            canEdit={canEdit}
+            near={rallyNear}
+            rallyId={rallyId}
+            contactId={contactId}
+            playhead={playhead}
+            onSelection={setCourt}
+            onView={setCourtView}
+            onEdit={setEditCourt}
+            onOpen={openFromCourt}
+            onFocusRally={focusCourtRally}
+            onSaveFilter={(name, next) => commit(saveFilter(project, name, next))}
+            onSet={(next) => { setSetId(next); setRallyId(null); setContactId(null) }}
             onPlace={placeCourtPoint}
           />
-          <p className="hint">Open circles mark the hit. Arrows end at the next contact or the floor. Select a path to open its rally. Moving a linked dig moves the attack endpoint.</p>
-          <div className="event-list">
-            {visiblePaths.map((path) => (
-              <button
-                key={path.contact.id}
-                onClick={() => {
-                  const rally = currentSet.rallies.find((item) => item.id === path.rallyId)
-                  if (rally) {
-                    selectRally(rally)
-                    setContactId(path.contact.id)
-                    setView('review')
-                  }
-                }}
-              >
-                Open rally at {path.contact.time.toFixed(1)}s · {path.contact.skill} · {path.contact.outcome}
-              </button>
-            ))}
-          </div>
           <div className="row">
             <button onClick={() => { setCalibrating(true); setCorners([]); setView('review') }} disabled={!canEdit}>Mark four floor corners on the video</button>
             <span className="hint">{calibrating ? `${corners.length} of 4 corners marked` : 'Calibration is optional.'}</span>
@@ -1578,6 +1546,7 @@ export default function App() {
               </select>
             </label>
           </div>
+          <CourtCriteriaNote project={project} criteria={criteria} onClear={setCriteria} />
           <div className="row">
             <button onClick={() => commit(saveFilter(project, filterName.trim() || 'Untitled filter', { ...criteria, setId: currentSet.id }))} disabled={!canEdit}>Save filter</button>
             <button className="primary" onClick={() => void renderReel()} disabled={!exportAllowed}>Download player reel</button>

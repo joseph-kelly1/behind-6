@@ -64,6 +64,8 @@ All IDs are strings. All times are seconds. Outcomes use lowercase words such as
 }
 ```
 
+A point may add `estimated: boolean` to mark an approximate location. The server rejects any other type. `criteria` may hold the court filters `passGrade`, `attackType`, `killKind` and `onCourt` (a list of player ids).
+
 Lineups are six player IDs in serving order. Rotation `1` means the first lineup slot is due to serve. A side out rotates that team once. A replay leaves score and serve order unchanged. Report rows use the score and rotation **before** each rally.
 
 Verified stats only. A lone serve tag cannot earn an inferred ace. Unconfirmed rallies stay out of totals.

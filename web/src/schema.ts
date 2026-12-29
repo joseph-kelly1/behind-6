@@ -18,6 +18,7 @@ export const BlockCreditSchema = z.enum(['solo', 'assist', 'touch', 'deflection'
 export const PointSchema = z.looseObject({
   x: z.number(),
   y: z.number(),
+  estimated: z.boolean().optional(),
 })
 
 const PixelSchema = z.tuple([z.number(), z.number()])

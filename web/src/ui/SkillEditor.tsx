@@ -71,6 +71,7 @@ export function SkillEditor({ project, set, rally, contact, onCourtIds, onChange
           <input value={contact.phase} onChange={(event) => patch({ phase: event.target.value })} />
         </label>
       </div>
+      <EstimateFields rally={rally} contact={contact} onPatch={patch} />
       <div className="grid-2">
         <label className="field">Type
           <input value={contact.type ?? ''} onChange={(event) => patch({ type: event.target.value })} />
@@ -150,5 +151,36 @@ export function SkillEditor({ project, set, rally, contact, onCourtIds, onChange
         </select>
       </label>
     </fieldset>
+  )
+}
+
+function EstimateFields({ rally, contact, onPatch }: { rally: Rally; contact: Contact; onPatch: (next: Partial<Contact>) => void }) {
+  const linked = rally.contacts.find((item) => item.id === contact.nextId)?.origin
+  const end = linked ?? contact.end
+  return (
+    <div className="stack">
+      <label className="field">
+        <span>
+          <input
+            type="checkbox"
+            disabled={!contact.origin}
+            checked={contact.origin?.estimated === true}
+            onChange={(event) => contact.origin && onPatch({ origin: { ...contact.origin, estimated: event.target.checked } })}
+          />
+          {' '}Origin is an estimate
+        </span>
+      </label>
+      <label className="field">
+        <span>
+          <input
+            type="checkbox"
+            disabled={!end || Boolean(linked)}
+            checked={end?.estimated === true}
+            onChange={(event) => contact.end && onPatch({ end: { ...contact.end, estimated: event.target.checked } })}
+          />
+          {' '}End is an estimate{linked ? ' (follows the next contact origin)' : ''}
+        </span>
+      </label>
+    </div>
   )
 }

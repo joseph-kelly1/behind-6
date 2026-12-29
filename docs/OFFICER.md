@@ -71,6 +71,18 @@ To place a point, select a contact and choose "Click origin on video" or "Click 
 
 If you change a calibration, the points that used it appear under "Needs review". They do not move. Open each contact, then choose "Recompute from the saved pixel" or "Keep".
 
+## Read the court
+
+The Court view draws the current set or the whole match. Filter by team, skill, hitter or player, rotation and whose rotation it is, phase, outcome, pass grade, attack type, players on court and kill kind. Pass grade means the grade of the reception that led to the attack on the same side. Ungraded means that reception has no grade. A clean floor kill has no recorded block touch. Save court filter keeps these choices under a name.
+
+Full rally numbers the contacts of one rally and highlights the segment at the film time.
+
+A square marks a block touch and a diamond marks a dig contact. To draw a point as approximate, open the contact in Review and check Origin is an estimate or End is an estimate. The path is then dashed and labelled estimate. A missing start or endpoint is labelled on the court. The app does not fill it in.
+
+The table shows the number of attacks, how many have an endpoint and how many do not, the kills and the kill rate. Draw area lets you drag a rectangle. You can also type its four sides in metres. The result reads like this: 6 kills on 24 mapped attacks ending here, 25% of mapped attacks, 4 other attacks unmapped. An attack that touched a block and links to it ends at the block. A dig endpoint is where the dig was observed, not where the ball would have landed. Area metres follow team view, so the counts stay the same in camera view and after teams change ends. Counts use confirmed rallies only.
+
+Select a path or a list entry to open its rally from the serve. Open contact starts at the contact. Show rally on court switches to full rally.
+
 ## Export a CSV report
 
 `GET /api/export.csv` downloads the six skill team and player report. Optional query fields match the match report:
