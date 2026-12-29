@@ -86,3 +86,21 @@ def test_a_number_from_the_other_team_is_ignored():
 def test_the_far_team_faces_the_camera():
     assert team_frame((1.0, 8.0), near=True) == (1.0, 1.0)
     assert team_frame((1.0, 10.0), near=False) == (8.0, 1.0)
+
+
+def test_a_hidden_player_makes_a_neighbour_unsure():
+    # From club film: the setter was hidden at the serve and a middle got the setter's name.
+    positions = on_court(LINEUP, 4)
+    tracks = [{**track, "votes": {}} for track in standing(positions, skip=("b",))]
+    placed = place(tracks, positions, NUMBERS, serving=False)
+    assert len(placed) == 5 and not any(item["clear"] for item in placed.values())
+
+
+def test_half_a_number_counts_toward_the_only_player_who_has_that_digit():
+    positions = on_court(LINEUP, 1)
+    tracks = [{**track, "votes": {}} for track in standing(positions)]
+    tracks[2]["votes"] = {"3": 1.0}   # only 30 has a 3
+    tracks[1]["votes"] = {"9": 1.0, "7": 1.0}   # one belongs to 99 and one to nobody
+    placed = place(tracks, positions, NUMBERS, serving=False)
+    assert placed[3] == {**placed[3], "playerId": "c", "source": "number"}
+    assert placed[2]["playerId"] == "b" and placed[2]["source"] == "rotation"

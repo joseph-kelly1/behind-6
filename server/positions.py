@@ -24,13 +24,13 @@ from vision import models
 from vision.people import People
 from vision.placement import on_court
 from vision.positions import (
-    SERVE_WINDOW,
     Camera,
     expected_points,
     floor_matrix,
     frame_at,
     match_entries,
     name_rallies,
+    serve_samples,
     track_rally,
 )
 
@@ -268,11 +268,6 @@ def _point(x: float, y: float) -> dict:
     return {"x": round(x, 2), "y": round(y, 2)}
 
 
-def _serve_samples(track: dict, serve: float) -> list:
-    at = [sample for sample in track["samples"] if SERVE_WINDOW[0] <= sample[0] - serve <= SERVE_WINDOW[1]]
-    return at if len(at) >= 2 else []
-
-
 def _anchor(track: dict, samples: list, serve: float) -> dict:
     """A sample of the track, for naming it later."""
     sample = min(samples, key=lambda item: abs(item[0] - serve)) if samples else track["samples"][len(track["samples"]) // 2]
@@ -298,7 +293,7 @@ def _rally_reply(rally: dict, found: dict | None, paths: bool) -> dict:
     usual = expected_points(rally["positions"])
     for position, player in sorted(rally["positions"].items()):
         tracks = [track for track in found["tracks"] if names.get(track["id"], {}).get("playerId") == player]
-        serving = [(track, _serve_samples(track, rally["serve"])) for track in tracks]
+        serving = [(track, serve_samples(track, rally["serve"])) for track in tracks]
         track, samples = next((item for item in serving if item[1]), (tracks[0] if tracks else None, []))
         spot = found["spots"].get(player)
         entry_ids = [entry_id for item in tracks for entry_id in applied.get(item["id"], [])]
@@ -325,7 +320,7 @@ def _rally_reply(rally: dict, found: dict | None, paths: bool) -> dict:
         if names.get(track["id"], {}).get("playerId") in on_court_players:
             continue
         item = {
-            "trackId": track["id"], "anchor": _anchor(track, _serve_samples(track, rally["serve"]), rally["serve"]),
+            "trackId": track["id"], "anchor": _anchor(track, serve_samples(track, rally["serve"]), rally["serve"]),
             "notPlayer": track["id"] in found["entered"] and found["entered"][track["id"]] is None,
             "entryIds": applied.get(track["id"], []),
         }

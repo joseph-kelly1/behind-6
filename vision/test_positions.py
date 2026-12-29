@@ -48,6 +48,31 @@ def test_a_manual_name_carries_to_other_rallies_through_clothes():
     assert named[wanted["e"]]["playerId"] == "e"
 
 
+def test_a_player_hidden_just_before_the_serve_still_counts():
+    first = rally(1)
+    first["tracks"][1]["samples"] = [[8.0 + index * 0.2, *sample[1:]] for index, sample in enumerate(first["tracks"][1]["samples"])]
+    named = name_tracks(first["tracks"], 10.0, first["positions"], NUMBERS, False)
+    assert named["names"][2]["playerId"] == "b" and named["missing"] == []
+    late = name_tracks(first["tracks"], 11.5, first["positions"], NUMBERS, False)
+    assert 2 not in late["names"]
+
+
+def test_one_guess_from_the_rotation_does_not_teach_clothes():
+    clothes = {"b": BLUE, "e": NAVY}
+    bunched = rally(4, "r9", clothes=clothes, spread=0.05)
+    for item in bunched["tracks"]:
+        item["votes"] = {}
+    wanted = {player: key for key, player in enumerate(bunched["positions"].values(), 1)}
+
+    def names(count, serving=False):
+        rallies = [{**rally(1, f"r{index}", clothes=clothes), "serving": serving} for index in range(count)]
+        return name_rallies([*rallies, bunched], NUMBERS)["r9"]["names"]
+
+    assert names(1) == names(0)
+    assert names(2, serving=True)[wanted["b"]]["clear"] is False
+    assert names(2)[wanted["b"]]["playerId"] == "b"
+
+
 def test_manual_names_find_their_track_by_place_and_time():
     tracks = [track(1, [(1, 1)] * 6), track(2, [(5, 5)] * 6)]
     entries = [{"time": 10.0, "x": 5.2, "y": 5.1, "playerId": "a"}, {"time": 10.0, "x": 1.1, "y": 1.0, "playerId": None},

@@ -25,6 +25,8 @@ LOOK_COST = 4.0          # for clothes that do not match how this player looked 
 FULL_VOTES = 2.0         # jersey votes that count as full strength
 HIDDEN_SERVER_COST = 1.5  # the server often stands behind the camera
 KEPT = 200               # best answers kept to compare
+PART_READ = 0.5          # what one digit of a two digit number is worth
+SAME_LOOK = 14.0         # clothes this close count as the same player
 CLEAR_MARGIN = 1.5       # cost gap to the next best answer that makes a name clear
 
 
@@ -57,7 +59,8 @@ def place(tracks: list[dict], positions: dict[int, str], numbers: dict[str, str 
     """
     entered = {key: value for key, value in (entered or {}).items() if value is None or value in positions.values()}
     known = {number for number in numbers.values() if number}
-    usable = [track for track in tracks if not (track["id"] in entered and entered[track["id"]] is None)]
+    usable = [{**track, "votes": _whole_numbers(track.get("votes") or {}, known)}
+              for track in tracks if not (track["id"] in entered and entered[track["id"]] is None)]
     slot_of = {player: position for position, player in positions.items()}
     fixed = {slot_of[player]: key for key, player in entered.items() if player}
     single = {
@@ -96,7 +99,10 @@ def place(tracks: list[dict], positions: dict[int, str], numbers: dict[str, str 
 
     search(0, 0.0, {})
     best_cost, best = answers[0]
-    votes = {track["id"]: track.get("votes") or {} for track in usable}
+    votes = {track["id"]: track["votes"] for track in usable}
+    worn = {track["id"]: track.get("clothes") or [] for track in usable}
+    # With somebody hidden, the order alone can hand their name to a neighbour.
+    hidden = any(key is None and not (serving and position == 1) for position, key in best.items())
     result = {}
     for position, key in best.items():
         if key is None:
@@ -109,9 +115,20 @@ def place(tracks: list[dict], positions: dict[int, str], numbers: dict[str, str 
         else:
             read = _leader(votes[key], known)
             source = "number" if read is not None and read == numbers.get(player) else "rotation"
-            clear = margin >= CLEAR_MARGIN
+            gap = clothes_gap(worn[key], (looks or {}).get(player) or [])
+            clear = margin >= CLEAR_MARGIN and (not hidden or source == "number" or (gap is not None and gap <= SAME_LOOK))
         result[key] = {"playerId": player, "position": position, "source": source, "clear": clear,
                        "margin": round(min(margin, 99.0), 2)}
+    return result
+
+
+def _whole_numbers(votes: dict, known: set) -> dict:
+    """Count a lone digit toward the only number in the lineup that has it, as when a player is half turned."""
+    result = {number: weight for number, weight in votes.items() if number in known}
+    for digit, weight in votes.items():
+        owners = [number for number in known if len(digit) == 1 and digit in number]
+        if digit not in known and len(owners) == 1:
+            result[owners[0]] = result.get(owners[0], 0.0) + PART_READ * weight
     return result
 
 

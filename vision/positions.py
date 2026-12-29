@@ -12,15 +12,16 @@ import av
 import cv2
 import numpy as np
 
-from vision.placement import ZONES, app_frame, clothes_gap, place, team_frame
+from vision.placement import SAME_LOOK, ZONES, app_frame, clothes_gap, place, team_frame
 
 SAMPLE_SECONDS = 0.2
 READ_EVERY = 2           # read jersey numbers in one sample out of this many
-BEFORE_SERVE = 1.5       # film to read before the rally starts
+BEFORE_SERVE = 3.0       # film to read before the rally starts, when most backs face the camera
 MIN_MATCHES = 25         # background matches needed to trust the camera position
 MAX_GAP = 1.0            # seconds a player can be hidden and keep the same track
 MIN_TRACK_SAMPLES = 3
 SERVE_WINDOW = (-0.7, 0.2)
+HIDDEN_BEFORE = 1.6      # a player hidden this long before the serve still stood in the same place
 MARGIN = 1.0             # metres outside the sidelines that still count
 PLAYER_SPEED = 7.0       # metres per second, to rejoin a track after a gap
 COLOUR_LIMIT = 28.0      # clothing colour distance that still looks like one player
@@ -208,11 +209,11 @@ def name_rallies(rallies: list[dict], numbers: dict[str, str | None]) -> dict[st
     """Name the tracks of one team in every rally of a set.
 
     Each rally is {id, tracks, serve, positions, serving, near, entered}. The first pass uses the
-    numbers, the rotation and the manual entries. The second adds what each player wore in the
-    rallies where the first pass was clear, so one manual entry helps the whole set.
+    numbers, the rotation and the manual entries. The next ones add what each player wore in the
+    rallies with a safe name, so one manual entry helps the whole set.
     """
     looks: dict[str, dict] = {}
-    for _ in range(2):
+    for _ in range(3):
         result = {}
         for rally in rallies:
             others = {player: _typical(worn, rally["id"]) for player, worn in looks.items()}
@@ -225,33 +226,59 @@ def name_rallies(rallies: list[dict], numbers: dict[str, str | None]) -> dict[st
 
 
 def _looks(rallies, result) -> dict[str, dict]:
-    """Player id to {rally id: [clothes]}, from entries and from clear names at the serve."""
+    """Player id to {rally id: [clothes]}, from the names that are safe to learn from.
+
+    Those are entries, read numbers, and clear names at the serve while the team receives. A
+    serving team bunches at the net, and a piece rejoined later in the rally is a guess.
+    """
     looks: dict[str, dict] = {}
     for rally in rallies:
         for track in rally["tracks"]:
             named = result[rally["id"]]["names"].get(track["id"])
-            if named and named["clear"] and track["clothes"]:
-                looks.setdefault(named["playerId"], {}).setdefault(rally["id"], []).append(track["clothes"])
+            safe = named and (named["source"] != "rotation" or (named["clear"] and named["atServe"] and not rally["serving"]))
+            if safe and track["clothes"]:
+                sure = named["source"] != "rotation"
+                looks.setdefault(named["playerId"], {}).setdefault(rally["id"], []).append((sure, track["clothes"]))
     return looks
 
 
 def _typical(worn: dict, rally_id: str) -> list[float]:
-    """The middle colour over the other rallies, so a rally never confirms its own guess."""
-    rows = [clothes for key, items in worn.items() if key != rally_id for clothes in items]
-    return [float(value) for value in np.median(np.array(rows), axis=0)] if rows else []
+    """The usual clothes in the other rallies, or nothing when they are not settled.
+
+    A rally never confirms its own guess. Clothes known only from the rotation need two rallies
+    that agree, so one wrong guess cannot teach the wrong clothes.
+    """
+    others = {key: items for key, items in worn.items() if key != rally_id}
+    rows = [clothes for items in others.values() for sure, clothes in items if sure]
+    if not rows:
+        if len(others) < 2:
+            return []
+        rows = [clothes for items in others.values() for _, clothes in items]
+    typical = [float(value) for value in np.median(np.array(rows), axis=0)]
+    spread = float(np.median([clothes_gap(clothes, typical) for clothes in rows]))
+    return typical if spread <= SAME_LOOK else []
+
+
+def serve_samples(track: dict, serve: float) -> list:
+    """Where a player stood at the serve, or just before when somebody then hid them."""
+    at = [sample for sample in track["samples"] if SERVE_WINDOW[0] <= sample[0] - serve <= SERVE_WINDOW[1]]
+    if len(at) < 2:
+        before = [sample for sample in track["samples"] if sample[0] <= serve + SERVE_WINDOW[1]]
+        at = before[-3:] if before and before[-1][0] - serve >= -HIDDEN_BEFORE else []
+    return at if len(at) >= 2 else []
 
 
 def name_tracks(tracks: list[dict], serve: float, positions: dict[int, str], numbers: dict[str, str | None],
                 serving: bool, near: bool = True, entered: dict | None = None, looks: dict | None = None) -> dict:
     """Name tracks from the players standing at the serve, then rejoin tracks that broke later.
 
-    Returns {"names": {track id: {playerId, position, source, clear}}, "missing": [court positions]}.
+    Returns {"names": {track id: {playerId, position, source, clear, atServe}}, "missing": [court positions]}.
     """
     entered = entered or {}
     standing = []
     for track in tracks:
-        at = [sample for sample in track["samples"] if SERVE_WINDOW[0] <= sample[0] - serve <= SERVE_WINDOW[1]]
-        if len(at) >= 2:
+        at = serve_samples(track, serve)
+        if at:
             point = team_frame((float(np.median([s[1] for s in at])), float(np.median([s[2] for s in at]))), near)
             standing.append({"id": track["id"], "point": point, "votes": track["votes"],
                              "clothes": track["clothes"]})
@@ -272,8 +299,9 @@ def name_tracks(tracks: list[dict], serve: float, positions: dict[int, str], num
         if found is not None:
             player, source, clear = found
             names[track["id"]] = {"playerId": player, "position": slot_of[player], "source": source, "clear": clear}
-    for item in names.values():
+    for key, item in names.items():
         item.pop("margin", None)
+        item["atServe"] = key in at_serve
     placed = {names[key]["playerId"] for key in names if key in at_serve}
     return {"names": names, "missing": [position for position, player in positions.items() if player not in placed]}
 
