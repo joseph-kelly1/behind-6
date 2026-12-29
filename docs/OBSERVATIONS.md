@@ -10,7 +10,7 @@ Run it from the repository root:
   --project project.json \
   --set-id set-1 \
   --side home \
-  --output observations.json
+  --output exports/observations.json
 ```
 
 The selected set's `homeLineup` or `awayLineup` supplies `lineup`. The matching team player records supply `players`. `frames` contains one entry per decoded frame. Times are seconds from the beginning of the clip, using each frame's presentation timestamp. Detection boxes and ball points use source image pixels as `[x1, y1, x2, y2]` and `[x, y]`. There is no camera calibration, so these values are not court coordinates or metres.
@@ -23,10 +23,10 @@ The foreground model skips detections in its first 12 frames while it learns the
 
 Jersey reading is off by default. Add `--auto-jersey` to try a small OpenCV template baseline on each detected motion box. The reader examines the central upper torso and looks for one or two high contrast digits. It uses generated Hershey font templates and downloads no weights or data. It can read clean, large numbers in crops, but it is not general jersey OCR. Font, folds, distance, blur, perspective, partial boxes, and merged motion regions can defeat it. Its confidence is a relative template score, not a calibrated probability. Review every result.
 
-Use `--jersey-crop-dir crops/` to save detected boxes as PNG files. These crops are useful for checking actual footage with the standalone reader:
+Use `--jersey-crop-dir exports/crops/` to save detected boxes as PNG files. The `exports/` directory is ignored by Git. Crops and observation JSON can contain private footage and player data. Keep them local and delete them when you finish reviewing. These crops are useful for checking actual footage with the standalone reader:
 
 ```sh
-.venv/bin/python -m vision.jersey crops/frame-000018-box-320-140.png
+.venv/bin/python -m vision.jersey exports/crops/frame-000018-box-320-140.png
 ```
 
 It prints a JSON jersey candidate or `null` when it abstains. The saved files are motion boxes, so inspect and crop further when the player is only partly inside a box. Auto readings only fill detections without a matching manual CSV row. A matching CSV row takes precedence, including a blank jersey value. Reading a number never sets `truthPlayerId` and never assigns a player outside the tracking import's normal lineup vote.
