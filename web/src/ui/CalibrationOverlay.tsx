@@ -25,6 +25,8 @@ function useVideoBox(videoRef: RefObject<HTMLVideoElement | null>): Box | null {
     window.addEventListener('resize', measure)
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
     observer?.observe(video)
+    // The video is centred, so it can move without changing size when the area around it grows.
+    if (video.parentElement) observer?.observe(video.parentElement)
     return () => {
       video.removeEventListener('loadedmetadata', measure)
       window.removeEventListener('resize', measure)
