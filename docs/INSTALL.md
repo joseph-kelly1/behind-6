@@ -32,6 +32,16 @@ Open [the trial](http://127.0.0.1:8765) in a fresh browser profile. The server b
 
 Stop each server with Control+C. A trial folder can contain private material if you restore a real backup into it.
 
+## Rehearse a handoff
+
+Run the [automated handoff drill](../e2e/handoff-README.md) on the installed app before moving a club. The drill creates two temporary clubs. It transfers a generated MP4, a match with edit history and two season entries. It checks the entire playback file again after restarting the destination app. It also checks that the receiving club keeps its members and permissions.
+
+```sh
+.venv/bin/python -m pytest -q server/test_handoff.py
+```
+
+The drill runs on one computer. For a real transfer, follow the [officer guide](OFFICER.md#handoff-to-the-next-officer) on the incoming computer. Keep the original installation until the incoming officer verifies the scores, reports and film.
+
 ## Run offline
 
 Use the same absolute path each time. If you already have a club in the default `data/` directory, point `BEHIND6_DATA` there. An empty folder starts a new sample.
