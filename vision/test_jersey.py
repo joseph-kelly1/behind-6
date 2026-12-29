@@ -34,6 +34,18 @@ def test_reads_high_contrast_single_and_double_digits():
 
 
 def test_blank_jersey_and_tiny_crop_abstain():
-    blank = _jersey("", background=(80, 100, 160), foreground=(220, 220, 220))
-    assert read_jersey(blank)["jersey"] is None
+    specimens = [_jersey("", background=(80, 100, 160), foreground=(220, 220, 220))]
+    striped = np.full((150, 100, 3), 75, dtype=np.uint8)
+    for y in range(20, 130, 13):
+        cv2.line(striped, (10, y), (90, y), (77, 77, 77), 2)
+    specimens.append(striped)
+    block = np.full((150, 100, 3), 100, dtype=np.uint8)
+    cv2.rectangle(block, (30, 35), (70, 95), (160, 160, 160), -1)
+    specimens.append(block)
+    noise = np.full((150, 100, 3), 125, dtype=np.uint8)
+    rng = np.random.default_rng(4)
+    noise = np.clip(noise.astype(np.int16) + rng.normal(0, 3, noise.shape), 0, 255).astype(np.uint8)
+    specimens.append(noise)
+    for image in specimens:
+        assert read_jersey(image)["jersey"] is None
     assert read_jersey(np.zeros((12, 10, 3), dtype=np.uint8))["reason"] == "crop_too_small"

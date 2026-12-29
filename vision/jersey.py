@@ -67,7 +67,7 @@ def read_jersey(crop: np.ndarray) -> dict:
     torso = crop[int(height * 0.05):max(int(height * 0.72), 1),
                  int(width * 0.12):max(int(width * 0.88), 1)]
     candidates = []
-    for binary in _thresholds(torso):
+    for threshold_index, binary in enumerate(_thresholds(torso)):
         count, _, stats, _ = cv2.connectedComponentsWithStats(binary, 8)
         components = []
         for label in range(1, count):
@@ -95,14 +95,22 @@ def read_jersey(crop: np.ndarray) -> dict:
                 mean_score = sum(item[1] for item in digits) / size
                 margin = min(item[2] for item in digits)
                 quality = mean_score + margin * 0.7 + (0.20 if size == 2 else 0.0)
-                candidates.append((quality, mean_score, margin, "".join(item[0] for item in digits), size))
+                candidates.append((quality, mean_score, margin, "".join(item[0] for item in digits), size,
+                                   threshold_index))
     if not candidates:
         return {"jersey": None, "confidence": 0.0, "reason": "no_digit_candidates"}
-    candidates.sort(reverse=True)
-    _, score, margin, jersey, size = candidates[0]
+    # Require support from separate threshold passes. One threshold can turn a
+    # wrinkle or logo into a convincing looking glyph, so isolated matches abstain.
+    ranked = []
+    for candidate in candidates:
+        quality, score, margin, jersey, size, _ = candidate
+        support = {item[5] for item in candidates if item[3] == jersey and item[4] == size}
+        ranked.append((quality + min(len(support), 3) * 0.025, score, margin, jersey, size, len(support)))
+    ranked.sort(reverse=True)
+    _, score, margin, jersey, size, support = ranked[0]
     # Keep thresholds conservative: synthetic or poor crops should abstain.
     confidence = max(0.0, min(1.0, (score - 0.55) / 0.40))
-    if score < (0.52 if size == 2 else 0.60) or margin < 0.03 or confidence < 0.12:
+    if support < 2 or score < (0.52 if size == 2 else 0.60) or margin < 0.03 or confidence < 0.12:
         return {"jersey": None, "confidence": confidence, "reason": "ambiguous_digit"}
     return {"jersey": jersey, "confidence": confidence, "reason": "template_match"}
 
