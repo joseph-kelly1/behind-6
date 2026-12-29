@@ -11,11 +11,14 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import av
+
 from server.vision_bridge import probe_timing
 from vision.media import suggest
 
 RECOVERY_THRESHOLD = 0.98
 SHORT_ACE_SECONDS = 1.0
+MAX_PADDING_SECONDS = 60.0
 
 
 def load_json(path: Path) -> object:
@@ -70,9 +73,10 @@ def proposal_intervals(data: object) -> list[dict]:
     return intervals
 
 
-def score(labels: list[dict], proposals: list[dict], *, camera: str, venue: str) -> dict:
+def score(labels: list[dict], proposals: list[dict], *, camera: str, venue: str, unplayable_ids: set[str] | None = None) -> dict:
     if not camera.strip() or not venue.strip():
         raise ValueError("camera and venue must be nonempty")
+    unplayable_ids = unplayable_ids or set()
     links = []
     duplicate_ids = []
     unique_bounds = set()
@@ -85,6 +89,8 @@ def score(labels: list[dict], proposals: list[dict], *, camera: str, venue: str)
     proposal_hits = [[] for _ in proposals]
     for li, label in enumerate(labels):
         for pi, proposal in enumerate(proposals):
+            if proposal["id"] in unplayable_ids:
+                continue
             # Half open ranges make a shared boundary a touch, not an overlap.
             if label["start"] < proposal["end"] and proposal["start"] < label["end"]:
                 label_hits[li].append(pi)
@@ -142,10 +148,62 @@ def score(labels: list[dict], proposals: list[dict], *, camera: str, venue: str)
         "missedRallyIds": missed,
         "noOverlapRallyIds": no_overlap,
         "overlaps": links,
+        "unplayableProposalIds": sorted(unplayable_ids),
     }
 
 
-def evaluate(project_path: Path, set_id: str, proposal_path: Path | None, film: Path | None, camera: str, venue: str) -> dict:
+def pad_intervals(proposals: list[dict], seconds: float, duration: float) -> list[dict]:
+    """Expand proposal intervals without using labels or joining separate proposals."""
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not math.isfinite(seconds) or seconds < 0 or seconds > MAX_PADDING_SECONDS:
+        raise ValueError(f"padding seconds must be finite and between 0 and {MAX_PADDING_SECONDS:g}")
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("film duration must be finite and positive")
+    ordered = sorted(enumerate(proposals), key=lambda pair: (pair[1]["start"], pair[1]["end"]))
+    left_limits = [0.0] * len(proposals)
+    right_limits = [duration] * len(proposals)
+    for left_position, (left_index, left) in enumerate(ordered):
+        for right_index, right in ordered[left_position + 1 :]:
+            if left["end"] <= right["start"]:
+                boundary = (left["end"] + right["start"]) / 2
+                right_limits[left_index] = min(right_limits[left_index], boundary)
+                left_limits[right_index] = max(left_limits[right_index], boundary)
+    result = []
+    for index, proposal in enumerate(proposals):
+        result.append({
+            "id": proposal["id"],
+            "start": max(left_limits[index], max(0.0, proposal["start"] - seconds)),
+            "end": min(right_limits[index], duration, proposal["end"] + seconds),
+        })
+    return result
+
+
+def unplayable_intervals(film: Path, proposals: list[dict], duration: float) -> set[str]:
+    """Find proposals with no decodable frame near either requested clip end."""
+    timestamps = []
+    with av.open(str(film)) as container:
+        if not container.streams.video:
+            raise ValueError(f"no video stream in {film}")
+        stream = container.streams.video[0]
+        origin = float(stream.start_time * stream.time_base) if stream.start_time is not None else 0.0
+        for frame in container.decode(video=0):
+            if frame.pts is not None:
+                timestamps.append(float(frame.pts * frame.time_base) - origin)
+    if not timestamps:
+        return {proposal["id"] for proposal in proposals}
+    bad = set()
+    for proposal in proposals:
+        start, end = proposal["start"], proposal["end"]
+        inside = [stamp for stamp in timestamps if start <= stamp < end and stamp < duration]
+        if not inside or start >= duration or end <= 0:
+            bad.add(proposal["id"])
+            continue
+        # Both clip edges need source coverage. A single frame only covers short clips.
+        if inside[0] > start + 0.25 or inside[-1] < end - 0.25:
+            bad.add(proposal["id"])
+    return bad
+
+
+def evaluate(project_path: Path, set_id: str, proposal_path: Path | None, film: Path | None, camera: str, venue: str, padding_seconds: float | None = None) -> dict:
     _set_obj, labels = project_labels(load_json(project_path), set_id)
     if film is None:
         if proposal_path is None:
@@ -155,7 +213,21 @@ def evaluate(project_path: Path, set_id: str, proposal_path: Path | None, film: 
         info = probe_timing(film)
         raw_proposals = suggest(film, info["times"], info["duration"], proposal_path)
         proposals = proposal_intervals(raw_proposals)
-    return score(labels, proposals, camera=camera, venue=venue)
+    baseline_unplayable = unplayable_intervals(film, proposals, probe_timing(film)["duration"]) if film is not None else set()
+    report = score(labels, proposals, camera=camera, venue=venue, unplayable_ids=baseline_unplayable)
+    if padding_seconds is not None:
+        if film is None:
+            raise ValueError("--padding-seconds requires --film so adjusted clips can be checked against source frames")
+        duration = probe_timing(film)["duration"]
+        adjusted = pad_intervals(proposals, padding_seconds, duration)
+        unplayable = unplayable_intervals(film, adjusted, duration)
+        adjusted_report = score(labels, adjusted, camera=camera, venue=venue, unplayable_ids=unplayable)
+        report["paddedComparison"] = {
+            "paddingSeconds": float(padding_seconds),
+            "adjustedMetrics": adjusted_report,
+            "adjustedIntervals": adjusted,
+        }
+    return report
 
 
 def _valid_pair(start: object, end: object, label: str) -> tuple[float, float]:
@@ -187,11 +259,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--film", type=Path, help="original film for vision.media.suggest")
     parser.add_argument("--camera", required=True, help="camera position label")
     parser.add_argument("--venue", required=True, help="venue label")
+    parser.add_argument("--padding-seconds", type=float, help=f"opt-in comparison with up to this much padding per side (0 to {MAX_PADDING_SECONDS:g}); requires --film")
     args = parser.parse_args(argv)
     if args.film is None and args.proposal is None:
         parser.error("--proposal is required unless --film is provided")
     try:
-        result = evaluate(args.project, args.set_id, args.proposal, args.film, args.camera, args.venue)
+        result = evaluate(args.project, args.set_id, args.proposal, args.film, args.camera, args.venue, args.padding_seconds)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, indent=2, sort_keys=True))

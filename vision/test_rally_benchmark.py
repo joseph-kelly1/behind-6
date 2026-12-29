@@ -1,6 +1,8 @@
 import json
+from fractions import Fraction
 from pathlib import Path
 
+import av
 import pytest
 
 from vision import rally_benchmark
@@ -115,9 +117,66 @@ def test_film_without_proposal_uses_source_timing_and_runs_tracker(tmp_path, mon
 
     monkeypatch.setattr(rally_benchmark, "probe_timing", fake_probe)
     monkeypatch.setattr(rally_benchmark, "suggest", fake_suggest)
+    monkeypatch.setattr(rally_benchmark, "unplayable_intervals", lambda film, proposals, duration: set())
     report = evaluate(project_path, "synthetic-set", None, film_path, "end line", "fictional gym")
     assert called["proposal"] is None
     assert called["source"] == film_path
     assert sorted(path.name for path in tmp_path.iterdir()) == ["fictional.mp4"]
     assert report["recoveredRallies"] == 1
     assert report["proposedIntervals"] == 1
+
+
+def _write_vfr_film(path):
+    with av.open(str(path), mode="w") as output:
+        video = output.add_stream("libx264", rate=10)
+        video.codec_context.width = 64
+        video.codec_context.height = 64
+        video.codec_context.pix_fmt = "yuv420p"
+        video.codec_context.time_base = Fraction(1, 1000)
+        video.time_base = Fraction(1, 1000)
+        for pts in (0, 100, 200, 300, 400, 500, 700, 900, 1100, 1300, 1500, 1700, 1900):
+            frame = av.VideoFrame(64, 64, "yuv420p")
+            frame.pts = pts
+            frame.time_base = Fraction(1, 1000)
+            for packet in video.encode(frame):
+                output.mux(packet)
+        for packet in video.encode():
+            output.mux(packet)
+
+
+def test_padding_clamps_edges_and_never_crosses_separate_intervals():
+    source = [
+        {"id": "edge", "start": 0.0, "end": 1.0},
+        {"id": "middle-a", "start": 2.0, "end": 3.0},
+        {"id": "middle-b", "start": 4.0, "end": 5.0},
+        {"id": "overlap", "start": 4.5, "end": 5.5},
+    ]
+    adjusted = rally_benchmark.pad_intervals(source, 60, 6)
+    assert adjusted[0]["start"] == 0
+    assert adjusted[0]["end"] <= adjusted[1]["start"]
+    assert adjusted[1]["end"] <= adjusted[2]["start"]
+    assert adjusted[2]["start"] < adjusted[3]["end"]
+    assert adjusted[3]["end"] == 6
+    assert source[0]["end"] == 1.0
+
+
+@pytest.mark.parametrize("padding", [-0.1, float("inf"), 60.01, True])
+def test_padding_rejects_values_outside_finite_bounded_range(padding):
+    with pytest.raises(ValueError, match="padding seconds"):
+        rally_benchmark.pad_intervals([], padding, 5)
+
+
+def test_film_reports_unplayable_proposals_and_padded_metrics(tmp_path):
+    film = tmp_path / "vfr.mp4"
+    _write_vfr_film(film)
+    timing = rally_benchmark.probe_timing(film)
+    proposals = [
+        {"id": "playable", "start": 0.0, "end": 0.5},
+        {"id": "outside", "start": timing["duration"] + 1, "end": timing["duration"] + 2},
+    ]
+    bad = rally_benchmark.unplayable_intervals(film, proposals, timing["duration"])
+    assert bad == {"outside"}
+    labels = [{"id": "r", "start": 0.0, "end": 0.5, "ace": False}]
+    report = score(labels, proposals, camera="end line", venue="fictional gym", unplayable_ids=bad)
+    assert report["recoveredRallies"] == 1
+    assert report["unplayableProposalIds"] == ["outside"]
