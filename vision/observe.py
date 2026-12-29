@@ -11,10 +11,12 @@ from pathlib import Path
 import av
 import cv2
 
+from scoring.rotations import walk_set
 from vision.jersey import read_jersey
 
 
-def load_project_lineup(project: dict, set_id: str, side: str) -> tuple[list[dict], list[dict]]:
+def load_project_lineup(project: dict, set_id: str, side: str,
+                        rally_id: str | None = None) -> tuple[list[dict], list[dict]]:
     if not isinstance(project, dict) or not isinstance(project.get("sets"), list):
         raise ValueError("project JSON must contain a sets list")
     matches = [item for item in project["sets"] if isinstance(item, dict) and item.get("id") == set_id]
@@ -23,6 +25,12 @@ def load_project_lineup(project: dict, set_id: str, side: str) -> tuple[list[dic
     team = project.get(side)
     set_obj = matches[0]
     ids = set_obj.get(f"{side}Lineup")
+    if rally_id is not None:
+        rows = walk_set(set_obj, project).get("rows", [])
+        active_row = next((row for row in rows if row.get("rallyId") == rally_id), None)
+        if active_row is None:
+            raise ValueError(f"unknown rally id {rally_id!r} in set {set_id!r}")
+        ids = active_row.get(f"{side}Lineup")
     if not isinstance(team, dict) or not isinstance(team.get("players"), list) or not isinstance(ids, list):
         raise ValueError(f"project needs {side} players and {side}Lineup for the selected set")
     players_by_id = {p.get("id"): p for p in team["players"] if isinstance(p, dict)}
@@ -154,8 +162,8 @@ def _event_candidates(ball_rows: list[dict], frames: list[dict], frame_height: i
 
 def observe(film: Path, project: dict, set_id: str, side: str, *, ball_csv: Path | None = None,
             jersey_csv: Path | None = None, auto_jersey: bool = False,
-            jersey_crop_dir: Path | None = None) -> dict:
-    players, lineup = load_project_lineup(project, set_id, side)
+            jersey_crop_dir: Path | None = None, rally_id: str | None = None) -> dict:
+    players, lineup = load_project_lineup(project, set_id, side, rally_id)
     readings = load_jersey_readings(jersey_csv)
     ball_rows = load_ball(ball_csv)
     frames = []
@@ -197,6 +205,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--film", type=Path, required=True)
     parser.add_argument("--project", type=Path, required=True)
     parser.add_argument("--set-id", required=True)
+    parser.add_argument("--rally-id", help="use the active lineup immediately before this rally")
     parser.add_argument("--side", choices=("home", "away"), required=True)
     parser.add_argument("--ball-csv", type=Path)
     parser.add_argument("--jersey-csv", type=Path)
@@ -210,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
         project = json.loads(args.project.read_text(encoding="utf-8"))
         fixture = observe(args.film, project, args.set_id, args.side, ball_csv=args.ball_csv,
                           jersey_csv=args.jersey_csv, auto_jersey=args.auto_jersey,
-                          jersey_crop_dir=args.jersey_crop_dir)
+                          jersey_crop_dir=args.jersey_crop_dir, rally_id=args.rally_id)
         args.output.write_text(json.dumps(fixture, indent=2) + "\n", encoding="utf-8")
     except (OSError, json.JSONDecodeError, ValueError) as exc:
         parser.error(str(exc))

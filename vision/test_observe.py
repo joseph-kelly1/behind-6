@@ -132,3 +132,22 @@ def test_auto_jersey_cli_is_opt_in_and_exports_review_crops(tmp_path):
     assert detections
     assert all(item["jersey"] is None and item["truthPlayerId"] is None for item in detections)
     assert list(crops.glob("*.png"))
+
+
+def test_named_rally_selects_its_active_lineup_and_rejects_unknown_id():
+    from vision.observe import load_project_lineup
+
+    project = _project()
+    for index in range(3, 9):
+        project["home"]["players"].append({"id": f"p{index}", "name": f"Player {index}", "number": str(index)})
+    set_obj = project["sets"][0]
+    set_obj["homeLineup"] = ["p1", "p3", "p4", "p5", "p6", "p7"]
+    set_obj["rallies"] = [{"id": "r1"}, {"id": "r2"}]
+    set_obj["changes"] = [{"id": "sub1", "rallyId": "r2", "kind": "substitution",
+                           "team": "home", "slot": 1, "playerId": "p8", "lineupVersion": 1}]
+    players, lineup = load_project_lineup(project, "s1", "home", "r2")
+    assert [item["id"] for item in players] == ["p8", "p3", "p4", "p5", "p6", "p7"]
+    assert lineup[0] == {"id": "p8", "jersey": "8"}
+    import pytest
+    with pytest.raises(ValueError, match="unknown rally id"):
+        load_project_lineup(project, "s1", "home", "r99")

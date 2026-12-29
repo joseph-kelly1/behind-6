@@ -15,6 +15,8 @@ Run it from the repository root:
 
 The selected set's `homeLineup` or `awayLineup` supplies `lineup`. The matching team player records supply `players`. `frames` contains one entry per decoded frame. Times are seconds from the beginning of the clip, using each frame's presentation timestamp. Detection boxes and ball points use source image pixels as `[x1, y1, x2, y2]` and `[x, y]`. There is no camera calibration, so these values are not court coordinates or metres.
 
+If the set has lineup changes, pass `--rally-id rally-id` to select the active lineup immediately before that rally. The id must exist in the set. Split a source clip at lineup changes and extract each part with its first rally id so each fixture uses the right six.
+
 The foreground model skips detections in its first 12 frames while it learns the scene. Later it emits sufficiently large, upright moving regions. These regions can include parts of a player or combine multiple objects. It can miss a player who stays still. Camera movement, zoom, lighting changes, other moving objects and busy backgrounds can create bad boxes. Review every output before importing it.
 
 ## Local jersey reading
