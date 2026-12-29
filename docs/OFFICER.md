@@ -134,6 +134,24 @@ A backup with `includeMedia=false` restores scores, timestamps, grades and links
 
 Deleting a playback copy never deletes the original. If the original is missing, restore from a media backup or relink the camera file.
 
+## Film permissions and deletion
+
+Open Backup and find "Film storage and permissions". Each film shows its size, the sets that use it, its reels and three permissions: team review, model improvement and public demo.
+
+An admin records what people agreed to with "Edit record". "Not recorded" counts as no. A new import allows team review only. If team review is not allowed, players cannot watch the film or its reels. Coaches and admins still can. The app has no model improvement or public demo feature yet, so it only records those answers.
+
+A keep-until date does not delete anything. The list shows how many days a film is past it.
+
+To free space or remove film, choose one of three actions. Each shows the files that will go and what stays before you confirm.
+
+- "Delete playback copy" keeps the original. "Rebuild playback" makes the copy again.
+- "Delete reels" removes the reels made from the film.
+- "Delete film" removes the original, the playback copy, the reels and the uploaded suggestion files. Tagged contacts, scores and history stay. The sets that used the film show no film until you relink one.
+
+The app cannot delete backup ZIPs or files that someone downloaded. Delete those yourself. If a deletion stops partway, choose "Finish deletion".
+
+A relinked film is a new record. It keeps a team review refusal from the old one. Enter the other answers again.
+
 ## Handoff to the next officer
 
 1. Finish the score check and mark each reviewed set complete. Wait for the saved revision in the footer.

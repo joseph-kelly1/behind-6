@@ -82,6 +82,9 @@ import { cloneSample } from './sample.ts'
 import type { ClubSummary, Correction, HistoryRevision, MatchReport, MatchSet, Member, Playlist, Policy, Project, Rally, Report, Session, Side, Skill } from './schema.ts'
 import { BulkReviewPanel } from './ui/BulkReviewPanel.tsx'
 import { ExportsPanel } from './ui/ExportsPanel.tsx'
+import { carryRestriction } from './footage.ts'
+import { FilmNotice } from './ui/FilmNotice.tsx'
+import { FootagePanel } from './ui/FootagePanel.tsx'
 import { ClubAdminPanel, ClubLoginScreen, ClubSetupPanel } from './ui/ClubScreens.tsx'
 import { courtClickPatch } from './domain/calibration.ts'
 import { CalibrationOverlay } from './ui/CalibrationOverlay.tsx'
@@ -725,6 +728,7 @@ export default function App() {
       setTimesByVideo((current) => ({ ...current, [imported.videoId]: imported.times }))
       setSource('api')
       if (mode === 'relink') {
+        if (currentSet.videoId) await carryRestriction(imported.videoId, currentSet.videoId)
         mutateSet(relinkVideo(currentSet, imported.videoId, imported.duration, imported.fps))
         setStatus('Film relinked. Existing cuts and tags were kept.')
         return
@@ -1145,6 +1149,9 @@ export default function App() {
 
           <section className="stage">
             <div className="video-wrap" onClick={calibration.onVideoClick}>
+              {source === 'api' && currentSet.videoId ? (
+                <FilmNotice videoId={currentSet.videoId} player={session.user?.role === 'player'} canRelink={uploadAllowed && canEdit} onRelink={(file) => void attachFilm(file, 'relink')} />
+              ) : null}
               {currentSet.videoId ? (
                 <video
                   ref={videoRef}
@@ -1870,6 +1877,7 @@ export default function App() {
           ) : (
             <p className="hint">Full backup and restore stay with an admin.</p>
           )}
+          {source === 'api' ? <FootagePanel admin={adminAllowed} revision={project.revision} /> : null}
           <button disabled={!canEdit} onClick={() => { commit(cloneSample()); setSetId('set-1'); setStatus('Sample reloaded') }}>Reload local sample</button>
           <button onClick={() => void refreshHistory()}>Load edit history</button>
           {inspecting !== null ? <p className="hint">Inspecting revision {inspecting}. Restore writes a new revision and keeps the old ones.</p> : null}
