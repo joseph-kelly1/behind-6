@@ -280,3 +280,13 @@ def test_old_bundle_without_dates_restores_and_reports(tmp_path):
     assert report["matches"][0]["playedAt"] is None
     assert report["counts"]["matches"] == 1
     assert client.post("/api/season/export").json()["format"] == "behind6-season"
+
+
+def test_an_attack_off_the_block_ends_at_the_block_on_the_court_map_as_in_the_court_report():
+    blocked = project("Blocked", "North Shore", "Pine Ridge", [
+        ("away", "block", [contact("home", "p1", "attack", "block", origin={"x": 1, "y": 8}),
+                           contact("away", "p2", "block", "kill", origin={"x": 1, "y": 9.2})]),
+    ])
+    court = analysis(entries(blocked), {}, {"team": "North Shore"})["court"]
+    assert court["counts"]["attack"] == {"mapped": 1, "unmapped": 0}
+    assert court["paths"][0]["end"] == {"x": 1, "y": 9.2}
