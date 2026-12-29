@@ -1,6 +1,6 @@
 # Behind 6 Stage 3 contract
 
-This file is the shared Stage 3 contract for the club pilot. Stage 1 in `server/contract.md` and Stage 2 in `server/stage2.md` still apply. Substitution tracking and libero tracking stay out of scope. Rotation reports stay available.
+This file is the shared Stage 3 contract for the club pilot. The [first demo contract](contract.md) and [Stage 2 lineup changes](stage2.md#lineup-changes) still apply. Coaches and admins can edit the lineup before a rally.
 
 The club backend worker owns `server/main.py`, `server/store.py`, `server/stage3.md`, and the new auth, club and policy modules with their tests. The transfer worker owns `server/transfer.py` and backup or CSV routes. The web worker owns `web/`. Do not change `e2e/` from this contract.
 

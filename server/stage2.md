@@ -4,7 +4,7 @@ This file is the shared Stage 2 contract for match stats, rotations, score chang
 
 The server worker owns `server/`, `scoring/rotations.py` and rotation tests. The stats worker owns `scoring/match_stats.py`, its tests and fixtures. The web worker owns `web/`.
 
-Substitution tracking, libero tracking and substitution limits are out of scope. Starting lineups stay the six serving slots for the whole set. Saved `substitution`, `libero` or `return` records, and saved `rules.maxSubstitutions` or `rules.allowLibero`, stay on the project if they are already stored. The walk ignores those records and does not change occupants.
+The six starting slots keep their serving order throughout the set. A lineup change with `lineupVersion: 1` can change a slot's occupant. Older substitution, libero and return records without this field stay on the project and have no effect on the walk.
 
 ## Compatibility
 
@@ -37,7 +37,8 @@ Each remaining change applies before the rally named by `rallyId`, in array orde
 {
   id: string,
   rallyId: string,
-  kind: "switch" | "adjustment" | "sanction" | "checkpoint",
+  kind: "switch" | "adjustment" | "sanction" | "checkpoint" | "substitution" | "libero" | "return",
+  lineupVersion?: 1,
   team?: "home" | "away",
   slot?: number,
   playerId?: string,
@@ -52,6 +53,18 @@ Each remaining change applies before the rally named by `rallyId`, in array orde
 - `adjustment` changes the score without rotating. Use `team` plus `delta`, or set `homeScore` and `awayScore`.
 - `sanction` awards a point to the other team. Default `delta` is 1. If the sanctioned team was serving, the other team gains serve and rotates once.
 - `checkpoint` records the scorebook score before that rally. If the walked score differs, the set reports a conflict and then continues from the checkpoint score.
+
+### Lineup changes
+
+Include `lineupVersion: 1`, the team, a serving slot numbered 1 through 6 and a player ID on that team's roster. The named rally must belong to the set. Apply changes before deriving the server for that rally. A lineup change does not award a point or advance either rotation.
+
+| Kind | Which player does `playerId` name? | Effect |
+| --- | --- | --- |
+| `substitution` | Incoming player | Record the previous occupant and place the incoming player in the slot. |
+| `libero` | Incoming libero | Record the previous occupant. Only one libero can be active for a team at a time. |
+| `return` | Player leaving the slot | Restore the player whom the current occupant replaced. |
+
+The walk reports conflicts for duplicate occupants and unmatched returns. An invalid change leaves the affected lineup unchanged. Track players separately for each team, even if both rosters use the same local IDs.
 
 A receiving win is still a side out and rotates that team once. The side out counts under the receiving rotation before the point. A serving win keeps order. A replay leaves score and serve order unchanged and does not advance rotation. Unconfirmed rallies do not move the score.
 
@@ -114,7 +127,7 @@ Each row extends a Stage 1 report row:
 }
 ```
 
-Scores, rotations, lineups, `near` and `serverPlayerId` are the values before that rally, after that rally's remaining changes. `homeLineup` and `awayLineup` are the starting occupants of the six serving slots. `serverPlayerId` is the occupant of the serving slot.
+Scores, rotations, lineups, `near` and `serverPlayerId` are the values before that rally, after applying its changes. Each row's `homeLineup` and `awayLineup` list the current occupants of the six slots. `serverPlayerId` is the occupant of the serving slot.
 
 Full set scores and walk rows stay on the match report. Rotation filters apply only to `stats`.
 
