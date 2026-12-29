@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import tempfile
 import threading
@@ -14,6 +15,11 @@ from server.sample_id import SAMPLE_GENERATION, is_current_synthetic_sample, is_
 
 _CACHE_LOCK = threading.Lock()
 _PROCESS_SAMPLE = tempfile.TemporaryDirectory(prefix="behind6-sample-")
+
+# scripts/check.sh encodes the sample once, then each test process copies it.
+_SEED = os.environ.get("BEHIND6_SAMPLE_SEED")
+if _SEED:
+    shutil.copytree(_SEED, _PROCESS_SAMPLE.name, dirs_exist_ok=True)
 
 
 def process_sample_dir() -> Path:

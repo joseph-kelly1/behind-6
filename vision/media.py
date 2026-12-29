@@ -6,6 +6,7 @@ import csv
 import json
 import sys
 from fractions import Fraction
+from functools import cache
 from pathlib import Path
 
 import av
@@ -417,7 +418,8 @@ def _sample_audio(duration):
     return np.clip(wave, -0.9, 0.9)
 
 
-def _draw_sample_frame(seconds):
+@cache
+def _sample_background():
     image = np.zeros((_SAMPLE_HEIGHT, _SAMPLE_WIDTH, 3), dtype=np.uint8)
     image[:] = (36, 92, 48)
     cv2.fillConvexPoly(image, _COURT_CORNERS.astype(np.int32), (46, 128, 196))
@@ -430,6 +432,11 @@ def _draw_sample_frame(seconds):
         left = _lerp(near_left, far_left, depth)
         right = _lerp(near_right, far_right, depth)
         cv2.line(image, _as_point(left), _as_point(right), (220, 220, 220), 1)
+    return image
+
+
+def _draw_sample_frame(seconds):
+    image = _sample_background().copy()
     ball = _ball_position(seconds)
     if ball is not None:
         cv2.circle(image, ball, 12, (250, 250, 250), -1)

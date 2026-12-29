@@ -53,6 +53,14 @@ In club mode, an admin can configure [Providers](docs/PROVIDERS.md) and grant a 
 
 ## Checks
 
+Run everything in parallel. The script encodes the sample clip once and shares copies between test processes. It takes about two minutes on a 32 thread computer.
+
+```sh
+scripts/check.sh
+```
+
+Name one or more parts to run only those: `python`, `web`, `starter` or `e2e`. Set `CHECK_JOBS` to change how many Python test files run at once. The commands below run each part by hand.
+
 Scoring rules and the local API:
 
 ```sh

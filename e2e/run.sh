@@ -87,8 +87,9 @@ if [[ ! -d "$APP_ROOT/web/node_modules" ]]; then
   (cd "$APP_ROOT/web" && npm install)
 fi
 
-echo "Building production UI"
-if ! (cd "$APP_ROOT/web" && npm run build); then
+if [[ "${BEHIND6_E2E_SKIP_BUILD:-0}" == "1" && -f "$APP_ROOT/web/dist/index.html" ]]; then
+  echo "Using the existing production UI"
+elif echo "Building production UI" && ! (cd "$APP_ROOT/web" && npm run build); then
   echo "Production build failed. Playwright UI checks cannot start." >&2
   exit 1
 fi
@@ -115,7 +116,7 @@ export BEHIND6_E2E_PYTHON="$PYTHON_BIN"
 
 (
   cd "$APP_ROOT"
-  uv run --python 3.13 uvicorn server.main:app --host 127.0.0.1 --port "$PORT"
+  "$PYTHON_BIN" -m uvicorn server.main:app --host 127.0.0.1 --port "$PORT"
 ) >"$CLIPDIR/server.log" 2>&1 &
 SERVER_PID=$!
 
