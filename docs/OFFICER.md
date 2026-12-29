@@ -2,8 +2,6 @@
 
 This guide is for a club officer who runs Behind 6 on a team computer, exports reports, and hands the match to the next officer. The app stays on the local machine. It needs no provider account and no network after the first dependency install.
 
-Substitution tracking and libero tracking are out of scope. Starting lineups stay the six serving slots. Rotation reports stay available.
-
 ## Start and work offline
 
 From the repository root:
@@ -37,6 +35,18 @@ Roles:
 New clubs start with ball detection and rally suggestions on, and with player upload and player export off.
 
 Policy switches live on `PATCH /api/policy` and require an admin. Manual review stays available when both analysis switches are off.
+
+## Record who was on court
+
+Start with the six players in serving order. In Review, select the first rally after a change. Under "Before this rally", choose the team and serving slot. Keep the original starting lineup intact.
+
+* For "Substitute", choose the player coming in. For "Libero replace", choose the incoming libero.
+* For "Return", choose the player leaving the court. The previous occupant takes the slot again.
+* Choose "Add lineup change". Check the on court list and the server. If a change belongs to a different rally, remove it and add it before the correct rally.
+
+For example, in the sample, substitute Casey Nguyen for Maya Chen in Harbor's first serving slot before the first rally. Select the second rally, choose "Return" in that slot and select Casey. Maya should occupy slot one again. Neither change advances the rotation.
+
+Older lineup records marked inactive do not change the six on court. Check them against the scorebook before entering a replacement. Correct any conflicts in rally order. For local video analysis, [split the recording at lineup changes](OBSERVATIONS.md) and give each clip its first rally ID.
 
 ## Export a CSV report
 
@@ -97,7 +107,7 @@ Deleting a playback copy never deletes the original. If the original is missing,
 4. On a [clean install](INSTALL.md), have the incoming officer create their own admin account in Team. In Backup, acknowledge the replacement and select the archive under "Restore backup ZIP".
 5. In Season, restore the season file into the empty season. Check the tournament names, match count and player totals. The season file carries no film. Keep an archive with media for each match you want to reopen.
 6. Open the late rally in Review. Check the film time, scores, grades and court links against the outgoing copy. Download the CSV again and compare the totals.
-7. Check the destination members and analysis settings. The match archive and season file exclude logins, analysis settings and provider permissions. Keep the destination's provider tools off unless the incoming officer wants to run a simulation.
+7. Check the destination members and analysis settings. The match archive and season file exclude logins, analysis settings and provider permissions. Leave external summaries disabled until the incoming officer has checked the club's grants, spending limits and server configuration.
 8. After the restore check, transfer ownership if needed and revoke old access.
 
 If the incoming computer already has a club, restore into that club as an admin. Do not unpack the ZIP by hand into another club's data folder.
@@ -108,4 +118,4 @@ Turn ball detection and rally suggestions off on the policy page, or leave them 
 
 ## Limits
 
-The first club pilot runs on one computer. It does not track substitutions or liberos. Tracking uses local observations and leaves match totals unchanged. The Providers view simulates checks and charges on the club computer. No film leaves the app through these tools.
+The club pilot runs on one computer. Check substitutions against the competition's rules. Tracking leaves match totals unchanged. Jersey readings are provisional. The [provider simulation](PROVIDERS.md) runs locally. An optional external summary sends rally and contact counts to OpenAI after a coach confirms the request. It sends no film or player names.

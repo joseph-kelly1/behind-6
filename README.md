@@ -33,6 +33,10 @@ During UI work, the Vite dev server can proxy `/api` to port 8000:
 
 Match data lives in `data/` by default. To try the sample again, start the server with a new `BEHIND6_DATA` folder. Keep the original folder and backups private. See the [installation and upgrade guide](docs/INSTALL.md) for an isolated trial, offline startup and rollback.
 
+## Review a lineup
+
+In Review, use "Before this rally" to [record a substitution, libero replacement or return](docs/OFFICER.md#record-who-was-on-court). The six serving slots stay in order as players enter and leave.
+
 ## Review a season
 
 Open Season and enter a tournament name. Try the two fictional match files in [fixtures/season](fixtures/season). Importing matches leaves the open project and its film alone. Export the season file separately from each match backup. See the [season guide](docs/SEASON.md) for player identity and restore rules.
@@ -42,10 +46,10 @@ Open Season and enter a tournament name. Try the two fictional match files in [f
 In Tracking, enable player tracking, jersey reading and skill suggestions. Load the fictional example and choose "Evaluate observations". Review the suggested player and skill against the labels. The experiment leaves the scorebook unchanged.
 
 * [Tracking](docs/TRACKING.md) explains the switches, evidence and evaluation.
-* [Video observations](docs/OBSERVATIONS.md) describes how to extract motion boxes from a short fixed camera clip and attach supplied jersey readings.
+* [Video observations](docs/OBSERVATIONS.md) explains how to extract motion boxes from a short clip, try local jersey reading and supply corrections. Use `--rally-id` to pick the active lineup for a clip.
 * [Rally benchmark](docs/BENCHMARK.md) compares proposed intervals with reviewed rallies. The [sample film check](docs/SAMPLE-CHECK.md) shows where the detector clipped a serve or ending.
 
-In club mode, an admin can configure [Providers](docs/PROVIDERS.md) and grant a coach permission to run a simulated check. The simulator starts off with zero spending limits. It uses no key and sends no film to a service.
+In club mode, an admin can configure [Providers](docs/PROVIDERS.md) and grant a coach permission to run a simulated check. Provider tools start off with zero spending limits. Local simulation needs no key. The optional OpenAI summary requires a server key for the club, separate permission and confirmation by the coach. Only rally and contact counts leave the app.
 
 ## Checks
 
