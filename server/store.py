@@ -312,19 +312,27 @@ class Store:
     def save_reel(self, video_id: str, intervals: list[dict], before: float, after: float) -> dict:
         source = self.source_path(video_id)
         if source is None or not source.is_file():
-            raise FileNotFoundError("Unknown video")
+            from server.footage import missing_message
+
+            raise FileNotFoundError(missing_message(self, video_id))
         reel_id = new_id("reel")
         folder = self.reel_dir / reel_id
         folder.mkdir(parents=True, exist_ok=True)
         output = folder / "reel.mp4"
         manifest = vision_bridge.render(source, output, intervals, before, after)
+        manifest["videoId"] = video_id
         manifest_path = folder / "manifest.json"
         manifest_path.write_text(json.dumps(manifest, indent=2))
         with self.connect() as conn:
-            conn.execute(
-                "INSERT INTO reels (reel_id, video_name, manifest_name) VALUES (?, ?, ?)",
-                (reel_id, output.name, manifest_path.name),
-            )
+            # The film may have been deleted while this reel rendered.
+            added = conn.execute(
+                """INSERT INTO reels (reel_id, video_name, manifest_name)
+                   SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM media WHERE video_id = ?)""",
+                (reel_id, output.name, manifest_path.name, video_id),
+            ).rowcount
+        if not added:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise FileNotFoundError("The film was deleted while the reel rendered")
         return {
             "reelId": reel_id,
             "url": f"/api/reel/{reel_id}",

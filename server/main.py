@@ -35,6 +35,7 @@ from server.tracking import register_tracking_routes
 from server.providers import register_provider_routes
 from server.season import register_season_routes
 from server.proposals import register_proposal_routes
+from server.footage import missing_message, record_upload, register_footage_routes, require_team_review
 from server.imports import receive_film
 from server.jobs import record_reel, register_jobs_routes
 from server import vision_bridge
@@ -613,7 +614,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         media = store_obj.get_media(videoId)
         source = store_obj.source_path(videoId)
         if media is None or source is None or not source.is_file():
-            raise HTTPException(status_code=404, detail="Unknown video")
+            raise HTTPException(status_code=404, detail=missing_message(store_obj, videoId))
         proposal = None
         if has_file:
             try:
@@ -626,6 +627,7 @@ def create_app(store: Store | None = None) -> FastAPI:
                     if not chunk:
                         break
                     handle.write(chunk)
+            record_upload(store_obj, videoId, proposal)
         try:
             intervals = await run_in_threadpool(
                 vision_bridge.suggest, source, media["times"], media["duration"], proposal
@@ -650,6 +652,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         video_id = body.get("videoId")
         if not isinstance(video_id, str) or not is_safe_id(video_id):
             raise HTTPException(status_code=400, detail="Invalid video id")
+        require_team_review(request, resolve_store(request), video_id)
         intervals = body.get("intervals") or []
         before = float(body.get("before") or 0)
         after = float(body.get("after") or 0)
@@ -717,6 +720,7 @@ def create_app(store: Store | None = None) -> FastAPI:
     register_season_routes(app, resolve_store, require_access)
     register_proposal_routes(app, resolve_store, require_access)
     register_jobs_routes(app, resolve_store, require_access)
+    register_footage_routes(app, resolve_store, require_access)
 
     if WEB_DIST.is_dir():
         app.mount("/", StaticFiles(directory=WEB_DIST, html=True), name="ui")

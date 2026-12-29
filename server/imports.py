@@ -87,6 +87,9 @@ async def receive_film(store, file: UploadFile) -> dict:
             if getattr(exc, "errno", None) == errno.ENOSPC:
                 raise
             raise HTTPException(status_code=400, detail=f"Could not read video: {exc}") from exc
+        from server.footage import record_import
+
+        record_import(store, video_id, file.filename)
         done = True
         return result
     except OSError as exc:
