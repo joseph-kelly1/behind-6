@@ -291,7 +291,7 @@ export function CourtDiagram({
           {choices.map((path) => (
             <div key={path.key} role="listitem" className="event-row">
               <button onClick={() => { setChoices(null); onOpen(path, 'rally') }}>{describePath(path)}</button>
-              <EventActions path={path} onOpen={onOpen} onShowRally={(item) => { setChoices(null); onShowRally(item) }} />
+              <EventActions path={path} onOpen={onOpen} onShowRally={(item) => { svg.current?.focus({ preventScroll: true }); setChoices(null); onShowRally(item) }} />
             </div>
           ))}
         </div>
