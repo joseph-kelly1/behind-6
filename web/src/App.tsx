@@ -202,6 +202,7 @@ export default function App() {
   const timesRef = useRef<Record<string, number[]>>({})
   const revisionRef = useRef(1)
   const saveGeneration = useRef(0)
+  const saving = useRef(false)
   const pendingSeek = useRef<number | null>(null)
   const filmRef = useRef<HTMLDivElement | null>(null)
   const showFilm = useRef(false)
@@ -609,6 +610,12 @@ export default function App() {
       setDirty(false)
       return
     }
+    // Two saves at once would send the same revision, and the second would look like somebody else's edit.
+    if (saving.current) {
+      return
+    }
+    saving.current = true
+    let again = true
     try {
       const saved = await putProject(stampRevision(next, revisionRef.current))
       if (saveScope !== `${sessionRef.current.mode}:${sessionRef.current.club?.id ?? 'local'}`) {
@@ -623,6 +630,7 @@ export default function App() {
       setDirty(false)
       setSaveNote(`Saved revision ${saved.revision}`)
     } catch (caught) {
+      again = !(caught instanceof ApiError && [401, 403, 409].includes(caught.status))
       if (caught instanceof ApiError && caught.status === 401) {
         if (sessionRef.current.mode === 'club') {
           void expireClubSession()
@@ -647,6 +655,12 @@ export default function App() {
       }
       setError('Could not save to the server. Edits stay in this browser until the next successful save.')
       setStatus('Save failed')
+    } finally {
+      saving.current = false
+      // An edit made during this save still needs its own.
+      if (again && saveGeneration.current !== generation) {
+        setProject((current) => (current ? { ...current } : current))
+      }
     }
   }
 

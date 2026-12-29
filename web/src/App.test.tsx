@@ -139,6 +139,48 @@ describe('Behind 6 app', () => {
     await waitFor(() => expect(puts.at(-1)).toBe(revision - 1), { timeout: 2000 })
   })
 
+  it('waits for a slow save before it sends the next edit', async () => {
+    let revision = 1
+    let stored = ''
+    const statuses: number[] = []
+    let release = () => {}
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path: string, init?: RequestInit) => {
+        if (path === '/api/project' && init?.method === 'PUT') {
+          const body = JSON.parse(String(init.body)) as Project
+          const stale = body.revision !== revision
+          if (!stale) {
+            revision += 1
+            stored = body.name
+          }
+          statuses.push(stale ? 409 : 200)
+          const reply = stale ? json({ detail: 'stale revision', revision }, 409) : json({ ...body, revision })
+          if (statuses.length === 1) await new Promise<void>((resolve) => { release = resolve })
+          return reply
+        }
+        if (path === '/api/project') return json(sampleWithVideo(revision))
+        if (path.endsWith('/timing')) return json({ times: [0], duration: 60, fps: 30 })
+        if (path.startsWith('/api/report')) return json({ rows: [], homeScore: 0, awayScore: 0, stats: [] })
+        return json({}, 404)
+      }),
+    )
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByText(/server project/)
+    await user.click(within(screen.getByRole('navigation', { name: 'Main views' })).getByRole('button', { name: 'Team' }))
+    const matchName = screen.getByDisplayValue('Harbor vs Ridge')
+    await user.type(matchName, ' one')
+    await waitFor(() => expect(statuses).toHaveLength(1), { timeout: 2000 })
+    await user.type(matchName, ' two')
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    release()
+    await waitFor(() => expect(stored).toBe('Harbor vs Ridge one two'), { timeout: 2000 })
+    expect(statuses).toEqual([200, 200])
+    expect(screen.queryByText(/Another save reached the server first/)).not.toBeInTheDocument()
+    await screen.findByText(/Saved revision 3/)
+  })
+
   it('filters rotation stats for both teams and keeps film links', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('offline'))))
     const user = userEvent.setup()
