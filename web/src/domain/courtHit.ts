@@ -4,6 +4,7 @@ export type HitPath = {
   rallyId: string
   contactId: string
   start: SvgPoint
+  via?: SvgPoint | null
   end: SvgPoint | null
 }
 
@@ -21,9 +22,11 @@ export function distanceToSegment(point: SvgPoint, start: SvgPoint, end: SvgPoin
 export function pathsNearPoint(paths: HitPath[], point: SvgPoint, radius = 12): HitPath[] {
   return paths
     .map((path) => {
-      const distance = path.end
-        ? distanceToSegment(point, path.start, path.end)
-        : Math.hypot(point.x - path.start.x, point.y - path.start.y)
+      const distance = !path.end
+        ? Math.hypot(point.x - path.start.x, point.y - path.start.y)
+        : path.via
+          ? Math.min(distanceToSegment(point, path.start, path.via), distanceToSegment(point, path.via, path.end))
+          : distanceToSegment(point, path.start, path.end)
       return { path, distance }
     })
     .filter((item) => item.distance <= radius)
