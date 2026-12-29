@@ -33,6 +33,20 @@ export function ProposalQueue({ project, currentSet, dirty, observations, onProj
   const video = useRef<HTMLVideoElement | null>(null)
   const started = useRef<Record<string, number>>({})
   const list = useRef<HTMLDivElement | null>(null)
+  const heading = useRef<HTMLHeadingElement | null>(null)
+  const focusAt = useRef<number | null>(null)
+
+  // A decided card leaves the list. Keep the keyboard on the card that takes its place.
+  useEffect(() => {
+    const index = focusAt.current
+    if (index === null || busy) return
+    const cards = list.current?.querySelectorAll<HTMLElement>('[data-proposal]') ?? []
+    if ([...cards].some((card) => card.dataset.proposal === decided.current)) return
+    focusAt.current = null
+    const next = cards[Math.min(index, cards.length - 1)] ?? heading.current
+    next?.focus()
+  }, [items, busy])
+  const decided = useRef('')
 
   useEffect(() => {
     let current = true
@@ -106,6 +120,7 @@ export function ProposalQueue({ project, currentSet, dirty, observations, onProj
     if (busy || dirty || (decision === 'accept' && (!value.team || !rally))) return
     const since = started.current[item.id]
     const seconds = since ? (Date.now() - since) / 1000 : undefined
+    const index = open.findIndex((entry) => entry.id === item.id)
     void act(async () => {
       const saved = await decideProposal(item.id, {
         decision,
@@ -114,6 +129,8 @@ export function ProposalQueue({ project, currentSet, dirty, observations, onProj
         ...(decision === 'accept' ? { ...value, reopenRally: rally?.confirmed === true } : {}),
       })
       delete started.current[item.id]
+      decided.current = item.id
+      focusAt.current = index
       if (saved) onProject(saved)
       setMessage(decision === 'accept' ? 'Contact added. Set its outcome in Review, then confirm the point.' : 'Suggestion rejected. The match did not change.')
     })
@@ -158,7 +175,7 @@ export function ProposalQueue({ project, currentSet, dirty, observations, onProj
   const open = items.filter((item) => item.status === 'open')
 
   return <section className="proposal-queue stack" aria-labelledby="proposal-heading" onKeyDown={onKeyDown}>
-    <h2 id="proposal-heading">Suggestion review</h2>
+    <h2 id="proposal-heading" ref={heading} tabIndex={-1}>Suggestion review</h2>
     <p className="hint">Saved suggestions do not change the match. Accepting one adds a contact with no outcome, so it earns no kill, ace or assist. Keys on a suggestion: A accept, R reject, L loop, J next, K previous, U undo.</p>
     {observations ? <div className="row">
       <label className="field">Team in these observations
