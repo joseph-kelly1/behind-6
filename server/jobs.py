@@ -261,7 +261,7 @@ def _reel_params(store, body: dict) -> tuple[dict, str]:
         name = entry["name"]
     else:
         mode = body.get("mode", "rally")
-        if mode not in DEFAULT_PADDING:
+        if not isinstance(mode, str) or mode not in DEFAULT_PADDING:
             raise HTTPException(status_code=400, detail="mode must be rally or contact")
         set_obj = _set_of(project, body.get("setId"))
         if set_obj is None:
@@ -819,7 +819,7 @@ def register_jobs_routes(app: FastAPI, resolve_store, require_access) -> None:
         except Exception as exc:
             raise HTTPException(status_code=400, detail="Job body must be JSON") from exc
         kind = body.get("kind") if isinstance(body, dict) else None
-        if kind not in ACTIONS:
+        if not isinstance(kind, str) or kind not in ACTIONS:
             raise HTTPException(status_code=400, detail="kind must be reel or suggestions")
         require_access(request, ACTIONS[kind])
         ctx = request.state.club
