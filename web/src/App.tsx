@@ -1219,7 +1219,7 @@ export default function App() {
                   </div>
                 </div>
               )}
-              {calibrating ? <div className="corners" aria-hidden="true" /> : null}
+              {calibrating || calibration.lines ? <div className="corners" aria-hidden="true" /> : null}
               {currentSet.videoId ? <CalibrationOverlay key={currentSet.videoId} control={calibration} videoRef={videoRef} /> : null}
             </div>
             <div className="transport">

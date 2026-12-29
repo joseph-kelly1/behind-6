@@ -1,5 +1,6 @@
 import {
   checkError,
+  CROSS_LINES,
   endFollowsNext,
   INTERSECTIONS,
   keep,
@@ -13,7 +14,7 @@ import {
 } from '../domain/calibration.ts'
 import { updateContact } from '../domain/project.ts'
 import type { Contact, MatchSet } from '../schema.ts'
-import type { CalibrationControl } from './useCalibration.ts'
+import { nextLineClick, type CalibrationControl } from './useCalibration.ts'
 
 const TYPE_LABELS: Record<PointType, string> = {
   floor: 'Floor point',
@@ -42,10 +43,12 @@ function describe(contact: Contact, endpoint: Endpoint): string {
 }
 
 export function CalibrationPanel({ control, onChange, onOpen }: Props) {
-  const { set, rally, contact, canEdit, active, mode, draft, marking } = control
+  const { set, rally, contact, canEdit, active, mode, draft, marking, lines } = control
   if (!set) return null
   const calibrations = set.calibrations ?? []
   const stale = needsReview(set)
+  const offScreen = (active?.corners ?? []).filter(([x, y]) => x < 0 || y < 0 || x > active!.width || y > active!.height).length
+  const markAgain = <button disabled={!canEdit || !set.videoId} onClick={() => control.startLines(false)}>Mark court lines again</button>
 
   return (
     <section className="stack" aria-label="Court calibration">
@@ -61,7 +64,25 @@ export function CalibrationPanel({ control, onChange, onOpen }: Props) {
             ? ' Alignment error is not measured.'
             : ''}
       </p>
-      {marking ? (
+      {lines ? (
+        <div className="stack">
+          <p className="hint">Pick two lines that cross the court. Click two points on each sideline, then two on each line. Near means nearer to the camera.</p>
+          <div className="row">
+            {([0, 1] as const).map((index) => (
+              <label className="field" key={index}>{index === 0 ? 'First cross line' : 'Second cross line'}
+                <select value={lines.cross[index]} onChange={(event) => control.setCrossLine(index, Number(event.target.value))}>
+                  {CROSS_LINES.map((line) => <option key={line.y} value={line.y} disabled={line.y === lines.cross[1 - index]}>{line.name}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+          <p className="hint" role="status">{nextLineClick(lines) ?? 'The clicks do not make a court. Undo some of them and click again.'}</p>
+          <div className="row">
+            <button disabled={lines.clicks.length === 0} onClick={control.undoLineClick}>Undo last click</button>
+            <button onClick={control.cancel}>Cancel</button>
+          </div>
+        </div>
+      ) : marking ? (
         <div className="row">
           <span className="hint" role="status">Click the {control.nextCornerName} floor corner on the video.</span>
           <button onClick={control.cancel}>Cancel</button>
@@ -69,7 +90,9 @@ export function CalibrationPanel({ control, onChange, onOpen }: Props) {
       ) : (
         <div className="row">
           <button onClick={() => control.startMarking(false)} disabled={!canEdit || !set.videoId}>Mark four corners</button>
+          <button onClick={() => control.startLines(false)} disabled={!canEdit || !set.videoId}>Mark court lines</button>
           <button onClick={() => control.startMarking(true)} disabled={!canEdit || !active}>Start a new calibration here</button>
+          <button onClick={() => control.startLines(true)} disabled={!canEdit || !active}>Start a new calibration here from lines</button>
         </div>
       )}
       {active ? (
@@ -78,14 +101,27 @@ export function CalibrationPanel({ control, onChange, onOpen }: Props) {
             <input type="checkbox" checked={control.showLines} onChange={(event) => control.setShowLines(event.target.checked)} />
             Show court lines
           </label>
-          {draft ? (
-            <div className="row">
-              <button className="primary" onClick={control.saveDraft}>Save corners</button>
-              <button onClick={() => control.setDraft(null)}>Cancel adjustment</button>
-              <span className="hint">Drag a corner, or focus it and use the arrow keys. Shift moves 10 pixels.</span>
+          {!active.corners ? (
+            <div className="stack">
+              <p className="hint">A near corner of this court is behind the camera or far outside the picture. You cannot drag corners. Mark the court lines again to change them.</p>
+              <div className="row">{markAgain}</div>
+            </div>
+          ) : draft ? (
+            <div className="stack">
+              <div className="row">
+                <button className="primary" onClick={control.saveDraft}>Save corners</button>
+                <button onClick={() => control.setDraft(null)}>Cancel adjustment</button>
+                <span className="hint">Drag a corner, or focus it and use the arrow keys. Shift moves 10 pixels.</span>
+              </div>
+              {offScreen > 0 ? (
+                <div className="row">
+                  <span className="hint">{offScreen} of 4 corners are outside the picture. You cannot drag them.</span>
+                  {markAgain}
+                </div>
+              ) : null}
             </div>
           ) : (
-            <button onClick={() => control.setDraft(active.corners)} disabled={!canEdit}>Adjust corners</button>
+            <button onClick={() => control.setDraft(active.corners!)} disabled={!canEdit}>Adjust corners</button>
           )}
           <label className="field">Add a check point
             <select
@@ -100,7 +136,7 @@ export function CalibrationPanel({ control, onChange, onOpen }: Props) {
           </label>
           {mode?.kind === 'check' ? <p className="hint" role="status">Click {INTERSECTIONS[mode.index]?.name.toLowerCase()} on the video.</p> : null}
           {(active.checks ?? []).map((check) => {
-            const error = checkError(active.corners, check)
+            const error = checkError(active, check)
             const name = INTERSECTIONS.find((item) => item.court.x === check.court.x && item.court.y === check.court.y)?.name
             return (
               <p className="hint" key={`${check.court.x}-${check.court.y}`}>

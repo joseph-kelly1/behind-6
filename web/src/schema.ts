@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { cornersProblem } from './domain/calibration.ts'
+import { mapProblem } from './domain/calibration.ts'
 
 export const SideSchema = z.enum(['home', 'away'])
 export const WinnerSchema = z.enum(['home', 'away', 'replay']).nullable()
@@ -37,14 +37,15 @@ export const PointSourceSchema = z.looseObject({
 export const CalibrationSchema = z.looseObject({
   id: z.string().min(1),
   start: z.number().min(0),
-  corners: z.array(PixelSchema).refine((corners) => cornersProblem(corners) === null, 'Calibration corners are not usable'),
+  corners: z.array(PixelSchema).nullish(),
+  points: z.array(z.object({ pixel: PixelSchema, court: PointSchema })).nullish(),
   width: z.number().positive(),
   height: z.number().positive(),
   version: z.number().int().min(1),
   checks: z.array(z.looseObject({ pixel: PixelSchema, court: PointSchema })).nullish(),
   error: z.object({ pixels: z.number(), metres: z.number() }).nullish(),
   earlierFilm: z.boolean().nullish(),
-})
+}).refine((item) => mapProblem(item) === null, 'Calibration corners or reference points are not usable')
 
 export const PlayerSchema = z.looseObject({
   id: z.string(),
