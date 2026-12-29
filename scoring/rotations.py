@@ -5,7 +5,8 @@ serving player before each rally. Only confirmed home or away winners change
 the score. A receiving win is a side out and rotates that team once. A replay
 leaves score and serve order unchanged. Switch, adjustment, sanction and
 checkpoint changes apply before the named rally. Versioned lineup records
-also apply before that rally while preserving serving slots.
+also apply before that rally while preserving serving slots. The walk lists the
+lineup changes it applied in lineupEvents.
 """
 
 from __future__ import annotations
@@ -76,6 +77,7 @@ def walk_set(set_obj: dict, project: dict | None = None) -> dict:
     active_libero: dict[str, str] = {}
     substitution_replacements: dict[tuple[str, int], list[str]] = {}
     seen_change_ids: set[str] = set()
+    lineup_events: list[dict] = []
     for change in set_obj.get("changes") or []:
         if not isinstance(change, dict):
             conflicts.append("Each change must be an object.")
@@ -126,11 +128,29 @@ def walk_set(set_obj: dict, project: dict | None = None) -> dict:
             if conflict:
                 conflicts.append(conflict)
             if change.get("kind") in LINEUP_KINDS:
+                before = {"home": list(home_lineup), "away": list(away_lineup)}
+                was_libero = dict(active_libero)
                 conflict = _apply_lineup_change(
                     change, home_lineup, away_lineup, libero_replacements, active_libero, substitution_replacements
                 )
                 if conflict:
                     conflicts.append(conflict)
+                else:
+                    team, slot = change["team"], change["slot"]
+                    kind = change["kind"]
+                    if kind == "return":
+                        kind = "liberoReturn" if team in was_libero and team not in active_libero else "substitution"
+                    lineup_events.append(
+                        {
+                            "changeId": change.get("id"),
+                            "rallyId": change["rallyId"],
+                            "team": team,
+                            "slot": slot,
+                            "kind": kind,
+                            "playerIn": change["playerId"] if change["kind"] != "return" else (home_lineup if team == "home" else away_lineup)[slot - 1],
+                            "playerOut": before[team][slot - 1],
+                        }
+                    )
         serving_lineup = home_lineup if server == "home" else away_lineup
         serving_rotation = home_rotation if server == "home" else away_rotation
         rows.append(
@@ -174,6 +194,7 @@ def walk_set(set_obj: dict, project: dict | None = None) -> dict:
         "near": near,
         "homeLineup": list(home_lineup),
         "awayLineup": list(away_lineup),
+        "lineupEvents": lineup_events,
     }
 
 

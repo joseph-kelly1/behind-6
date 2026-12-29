@@ -24,6 +24,17 @@ export type ScoreState = {
   awayLineup: string[]
   near: Side
   conflicts: string[]
+  lineupEvents: LineupEvent[]
+}
+
+export type LineupEvent = {
+  changeId: string
+  rallyId: string
+  team: Side
+  slot: number
+  kind: 'substitution' | 'libero' | 'liberoReturn'
+  playerIn: string
+  playerOut: string
 }
 
 const LINEUP_CHANGE_KINDS = new Set(['substitution', 'libero', 'return'])
@@ -148,7 +159,11 @@ function applyScoreChange(
       } else {
         awayScore += change.delta
       }
+    } else {
+      conflict = `Adjustment before rally ${change.rallyId} needs a team delta or both scores.`
     }
+  } else if (change.kind === 'sanction' && change.team !== 'home' && change.team !== 'away') {
+    conflict = `Sanction before rally ${change.rallyId} needs a team.`
   } else if (change.kind === 'sanction' && (change.team === 'home' || change.team === 'away')) {
     const delta = typeof change.delta === 'number' ? change.delta : 1
     const other = otherSide(change.team)
@@ -191,6 +206,7 @@ export function scoreSet(set: MatchSet): ScoreState {
   const activeLibero = new Map<Side, string>()
   const substitutionReplacements = new Map<string, string[]>()
   const conflicts: string[] = []
+  const lineupEvents: LineupEvent[] = []
   const changesByRally = new Map<string, LineupChange[]>()
   const knownRallies = new Set(set.rallies.map((rally) => rally.id))
 
@@ -212,7 +228,12 @@ export function scoreSet(set: MatchSet): ScoreState {
     }
   }
 
+  const changeIds = new Set<string>()
   for (const change of set.changes ?? []) {
+    if (change.id) {
+      if (changeIds.has(change.id)) conflicts.push(`Duplicate change id ${change.id}.`)
+      changeIds.add(change.id)
+    }
     if (LINEUP_CHANGE_KINDS.has(change.kind)) {
       if (change.lineupVersion === 1) {
         if (!knownRallies.has(change.rallyId)) {
@@ -243,8 +264,24 @@ export function scoreSet(set: MatchSet): ScoreState {
       awayRotation = next.awayRotation
       server = next.server
       near = next.near
+      const before = { home: [...homeLineup], away: [...awayLineup] }
+      const wasLibero = new Set(activeLibero.keys())
       const lineupConflict = applyLineupChange(change, homeLineup, awayLineup, liberoReplacements, activeLibero, substitutionReplacements)
       if (lineupConflict) conflicts.push(lineupConflict)
+      else if (LINEUP_CHANGE_KINDS.has(change.kind) && change.lineupVersion === 1) {
+        const team = change.team as Side
+        const slot = change.slot as number
+        const libero = change.kind === 'return' && wasLibero.has(team) && !activeLibero.has(team)
+        lineupEvents.push({
+          changeId: change.id,
+          rallyId: change.rallyId,
+          team,
+          slot,
+          kind: libero ? 'liberoReturn' : change.kind === 'libero' ? 'libero' : 'substitution',
+          playerIn: (team === 'home' ? homeLineup : awayLineup)[slot - 1]!,
+          playerOut: before[team][slot - 1]!,
+        })
+      }
       if (next.conflict) {
         conflicts.push(next.conflict)
       }
@@ -296,6 +333,7 @@ export function scoreSet(set: MatchSet): ScoreState {
     awayLineup,
     near,
     conflicts,
+    lineupEvents,
   }
 }
 
