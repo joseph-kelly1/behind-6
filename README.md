@@ -41,6 +41,10 @@ In Review, use "Before this rally" to [record a substitution, libero replacement
 
 Open Season and enter a tournament name. Try the two fictional match files in [fixtures/season](fixtures/season). Importing matches leaves the open project and its film alone. Export the season file separately from each match backup. See the [season guide](docs/SEASON.md) for player identity and restore rules.
 
+## Run in a container
+
+Run `docker compose up --build -d` to start the app in Docker on `127.0.0.1:8000`. See the [container section](docs/INSTALL.md#run-in-a-container).
+
 ## Test analysis tools
 
 In Tracking, enable player tracking, jersey reading and skill suggestions. Load the fictional example and choose "Evaluate observations". Review the suggested player and skill against the labels. The experiment leaves the scorebook unchanged.
@@ -50,6 +54,11 @@ In Tracking, enable player tracking, jersey reading and skill suggestions. Load 
 * [Rally benchmark](docs/BENCHMARK.md) compares proposed intervals with reviewed rallies. The [sample film check](docs/SAMPLE-CHECK.md) shows where the detector clipped a serve or ending.
 
 In club mode, an admin can configure [Providers](docs/PROVIDERS.md) and grant a coach permission to run a simulated check. Provider tools start off with zero spending limits. Local simulation needs no key. The optional OpenAI summary requires a server key for the club, separate permission and confirmation by the coach. Only rally and contact counts leave the app.
+
+## Reviewer rubric and release
+
+* The [scoring rubric](docs/RUBRIC.md) states what reviewers record for each skill and how the scorer counts it.
+* The [release checklist](docs/RELEASE.md) lists the checks a maintainer runs before tagging a release.
 
 ## Checks
 

@@ -1,0 +1,19 @@
+# Local CPU installation. Build and start with: docker compose up --build -d
+# The port is published to 127.0.0.1 only. Local mode has no sign in, so other computers cannot reach it.
+name: behind6
+
+services:
+  behind6:
+    build:
+      context: .
+    image: behind6:local
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - behind6-data:/data
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  behind6-data:
