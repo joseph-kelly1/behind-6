@@ -9,7 +9,6 @@ import atexit
 import hashlib
 import json
 import logging
-import math
 import shutil
 import sqlite3
 import threading
@@ -215,7 +214,7 @@ def _save_entry(conn: sqlite3.Connection, reel_id: str, entry: dict) -> None:
 
 def _padding(body: dict, key: str, fallback: float) -> float:
     value = body.get(key, fallback)
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
         raise HTTPException(status_code=400, detail=f"{key} must be a number of seconds")
     if not 0 <= value <= MAX_PADDING:
         raise HTTPException(status_code=400, detail=f"{key} must be from 0 to {MAX_PADDING:g} seconds")
@@ -273,7 +272,7 @@ def _reel_params(store, body: dict) -> tuple[dict, str]:
         after = _padding(body, "after", DEFAULT_PADDING[mode][1])
         sources = [{"setId": set_obj["id"], **item} for item in _parse_sources(body.get("sources"), mode)]
         name = body.get("name")
-        if name is not None and not isinstance(name, str):
+        if name is not None and (not isinstance(name, str) or name.encode(errors="ignore").decode() != name):
             raise HTTPException(status_code=400, detail="name must be text")
         noun = "rally" if mode == "rally" else "contact"
         plural = "rallies" if mode == "rally" else "contacts"

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
+import sys
 from datetime import datetime, timezone
 from statistics import median
 
@@ -110,8 +110,12 @@ def _rally_at(set_obj: dict, time: float) -> dict | None:
     return next((rally for rally in rallies if rally["end"] == time), None)
 
 
+def _one_of(value: object, allowed: set) -> bool:
+    return isinstance(value, str) and value in allowed
+
+
 def _number(value: object, label: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= sys.float_info.max:
         raise HTTPException(status_code=400, detail=f"{label} must be a number of zero or more")
     return float(value)
 
@@ -123,7 +127,7 @@ def save_evaluation(store, body: dict) -> dict:
     project = store.get_project()
     set_obj = _find_set(project, body.get("setId"))
     side = body.get("side")
-    if side is not None and side not in SIDES:
+    if side is not None and not _one_of(side, SIDES):
         raise HTTPException(status_code=400, detail="side must be home or away")
     offset = _number(body.get("offset", 0), "offset")
     camera = body.get("camera", "")
@@ -255,11 +259,11 @@ def list_proposals(store, set_id: str | None, status: str | None, skill: str | N
 def _final_values(project: dict, proposed: dict, body: dict) -> dict:
     value = {key: body[key] if key in body else proposed[key] for key in ("time", "skill", "team", "playerId")}
     value["time"] = _number(value["time"], "time")
-    if value["skill"] not in SKILLS:
+    if not _one_of(value["skill"], SKILLS):
         raise HTTPException(status_code=400, detail="Choose a supported skill")
-    if value["team"] not in SIDES:
+    if not _one_of(value["team"], SIDES):
         raise HTTPException(status_code=400, detail="Choose a team")
-    if value["playerId"] is not None and value["playerId"] not in {p["id"] for p in project[value["team"]]["players"]}:
+    if value["playerId"] is not None and not _one_of(value["playerId"], {p["id"] for p in project[value["team"]]["players"]}):
         raise HTTPException(status_code=400, detail="Choose a player on that team, or unknown")
     return value
 
