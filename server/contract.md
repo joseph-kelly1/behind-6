@@ -99,6 +99,7 @@ Media IDs are opaque and path safe. A blank reinstall seeds the sample again. Re
 
 - `videoId` (required)
 - `file` (optional): starter `manifest.json` or `ball.csv`
+- `padding` (optional): seconds to add to each side of each cut, from 0 through 60. The default is 0. Padding stays inside the film and does not join separate cuts.
 
 Without a file the server runs the bundled detector. Response: `{ intervals: [{ start, end }] }`.
 

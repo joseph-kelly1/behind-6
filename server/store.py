@@ -83,7 +83,8 @@ class Store:
             return self.get_project()
         return json.loads(row["body"])
 
-    def put_project(self, incoming: dict) -> dict:
+    def put_project(self, incoming: dict, also=None) -> dict:
+        """Save a new revision. `also(conn, saved)` writes in the same transaction."""
         validate_project(incoming)
         revision = incoming["revision"]
         self.ensure_sample()
@@ -108,6 +109,8 @@ class Store:
                     (json.dumps(saved),),
                 )
                 self._insert_history(conn, saved)
+                if also is not None:
+                    also(conn, saved)
                 conn.execute("COMMIT")
                 return saved
             except Exception:

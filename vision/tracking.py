@@ -196,7 +196,7 @@ def suggest_skills(fixture: dict, tracking: dict) -> list[dict]:
         if distance > float(event.get("radius", 85)) or nearest.get("playerId") is None:
             continue
         suggestions.append({"eventId": event.get("id"), "skill": skill, "playerId": nearest["playerId"],
-                            "time": event.get("time"), "confidence": min(1.0, max(0.0, 1 - distance / max(float(event.get("radius", 85)), 1))),
+                            "trackId": nearest["id"], "time": event.get("time"), "confidence": min(1.0, max(0.0, 1 - distance / max(float(event.get("radius", 85)), 1))),
                             "status": "provisional"})
     return suggestions
 

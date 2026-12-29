@@ -10,6 +10,8 @@ Without film, the proposal file is a JSON list of `{ "start": seconds, "end": se
 
 With `--film`, the command prepares the original film to obtain source timestamps and calls `vision.media.suggest`. Pass `--proposal` to use a JSON proposal, CSV detections, or starter manifest. Leave out `--proposal` to run the local rally detector. The proposal file and the film are never uploaded.
 
+The app can pad detector cuts too. See the padding field in [the server contract](../server/contract.md#suggestions).
+
 Add `--padding-seconds N` to request a separate padded comparison. It requires `--film` and accepts finite values from zero through 60 seconds per side. The command clamps adjusted intervals to film bounds. For proposal intervals separated by a positive gap, it limits each side to one third of that gap, leaving one third between them. Touching intervals keep their shared endpoint. Padding cannot make separate proposals overlap. It does not use reviewed rally boundaries to choose padding. The existing top-level metrics remain the unpadded baseline. The `paddedComparison` object reports adjusted metrics and intervals separately.
 
 Example:
@@ -55,3 +57,18 @@ A short ace is a confirmed ace label with a duration of one second or less. The 
 Without film, the tool checks timestamps and interval relationships only. With film, it requires a decodable source frame within 0.25 seconds of both proposal boundaries before crediting that proposal. Padded intervals stay inside the film and cannot gain credit if the original proposal was unplayable. Padding expands into originally positive gaps while preserving a gap between separate proposals. Variable frame rate timestamps come from decoded presentation timestamps. The check does not judge whether a frame visually shows the serve or rally ending, and it does not establish that the reviewed labels are correct. Inspect a sample in a media player before using the recovery result to guide a release.
 
 Run one report for each camera position and venue. Synthetic fixtures demonstrate the calculation only. They do not measure tracker accuracy on club film. Keep private footage local and use independently reviewed sets for real measurements.
+
+## Floor endpoint error
+
+`vision/endpoint_benchmark.py` compares the `end` points of two project exports. Export the project, remove the contact endpoints in a copy, and have someone mark the visible floor contacts again without looking at the first marks. Contacts match by set id and contact id, so mark on a copy of the same project.
+
+```sh
+.venv/bin/python vision/endpoint_benchmark.py \
+  --reference fixtures/benchmark/endpoints-reference.json \
+  --candidate fixtures/benchmark/endpoints-candidate.json \
+  --camera 'synthetic-set=end line'
+```
+
+The report has one row per camera label and skill. `count` is the number of contacts with a reference point. `measured` is how many of those the candidate also has. `missingShare` is the rest. `medianMetres` and `p90Metres` are distances on the court. `decision` passes when the median is under 0.75 m, fails otherwise and reads `unavailable` with nothing measured. Report the missing share with the median.
+
+The two fixture files are fictional. They demonstrate the arithmetic and are not an accuracy claim.
