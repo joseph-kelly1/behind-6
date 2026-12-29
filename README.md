@@ -33,6 +33,16 @@ During UI work, the Vite dev server can proxy `/api` to port 8000:
 
 Match data lives in `data/` by default. To try the sample again, start the server with a new `BEHIND6_DATA` folder. Keep the original folder and backups private. See the [installation and upgrade guide](docs/INSTALL.md) for an isolated trial, offline startup and rollback.
 
+## Features
+
+* The [court report](docs/OFFICER.md#read-the-court) draws each path from a hit to the next contact, with filters by team, skill and rotation. The [CSV export](docs/OFFICER.md#export-a-csv-report) carries the same totals.
+* [Camera calibration](docs/OFFICER.md#calibrate-the-camera) turns four marked floor corners into court positions, and check points show the error in metres.
+* The [export library](docs/OFFICER.md#build-and-keep-reels) saves a named filter and renders its matching plays as a reel. A reel is marked out of date when one of its plays changes.
+* [Suggestion review](docs/TRACKING.md#saved-suggestions) keeps suggested plays in a queue until a reviewer accepts, edits or rejects each one. An accepted play has no outcome until a reviewer picks one.
+* [Season measures](docs/SEASON.md#team-and-player-measures) combine several tournament matches. Each rate divides summed counts, and an empty denominator shows as not available.
+* [Footage rights and deletion](docs/OFFICER.md#film-permissions-and-deletion) record whether team review is allowed for each film. Deleting film leaves tagged contacts, scores and history in place.
+* [Competition rules](docs/OFFICER.md#set-the-competition-rules) warn about substitutions, libero play and set scores. The warnings never change the score or block a set.
+
 ## Review a lineup
 
 In Review, use "Before this rally" to [record a substitution, libero replacement or return](docs/OFFICER.md#record-who-was-on-court). The six serving slots stay in order as players enter and leave.
@@ -58,6 +68,7 @@ In club mode, an admin can configure [Providers](docs/PROVIDERS.md) and grant a 
 ## Reviewer rubric and release
 
 * The [scoring rubric](docs/RUBRIC.md) states what reviewers record for each skill and how the scorer counts it.
+* The [status by stage](docs/STATUS.md) lists what is built, which check covers it and what still needs club film or people.
 * The [release checklist](docs/RELEASE.md) lists the checks a maintainer runs before tagging a release.
 
 ## Checks
