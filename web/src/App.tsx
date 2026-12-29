@@ -129,6 +129,10 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable
 }
 
+function isControlTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && target.matches('button, a[href], summary, select, input, textarea, [role=button]')
+}
+
 export default function App() {
   const [project, setProject] = useState<Project | null>(null)
   const [source, setSource] = useState<Source>('local')
@@ -373,6 +377,9 @@ export default function App() {
         return
       }
       if (view === 'court' && (event.key === ' ' || event.key === 'Enter')) {
+        return
+      }
+      if ((event.key === ' ' || event.key === 'Enter') && isControlTarget(event.target)) {
         return
       }
       if (event.key === ' ' || event.key === 'k') {

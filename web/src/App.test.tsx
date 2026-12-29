@@ -279,6 +279,25 @@ describe('Behind 6 app', () => {
     expect(screen.getByRole('button', { name: 'Download player reel' })).toBeDisabled()
   })
 
+  it('leaves Enter and Space to a focused button and keeps the other shortcuts', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('offline'))))
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Behind 6' })
+    await user.click(screen.getByRole('button', { name: /Rally 1 ·/ }))
+    await user.keyboard('1')
+    expect(screen.getByRole('button', { name: /^Rally 1 · [\d.]+s · home$/ })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Next frame' }))
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('button', { name: /^Rally 1 · [\d.]+s · home$/ })).toBeInTheDocument()
+    await user.keyboard(' ')
+    expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument()
+
+    await user.keyboard('2')
+    expect(screen.getByRole('button', { name: /^Rally 1 · [\d.]+s · away$/ })).toBeInTheDocument()
+  })
+
   it('shows the inspecting hint for remapped revision 0 and keeps negative revisions', async () => {
     const project = sampleWithVideo(4)
     const zero = { ...cloneSample(), name: 'Imported revision zero', revision: 0 }
