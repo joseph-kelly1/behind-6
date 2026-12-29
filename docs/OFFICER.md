@@ -109,6 +109,7 @@ The response is a streamed ZIP with backup format version 1:
 - `project.json` with the current project
 - `history.json` with saved project snapshots
 - `media.json` with film references, durations, frame times and checksums
+- `footage.json` with each film's name, permissions, consent note and keep-until date
 - `reports/match.json` and `reports/export.csv`
 - original and playback film under `media/` when `includeMedia=true`
 
@@ -132,7 +133,7 @@ Film IDs are remapped when a destination already holds a different file under th
 
 A backup with `includeMedia=false` restores scores, timestamps, grades and links, but it does not carry the video bytes. If a set then has no playable file, import the original recording with `POST /api/video` and save the new `videoId` on the set. The existing relink flow is unchanged.
 
-Deleting a playback copy never deletes the original. If the original is missing, restore from a media backup or relink the camera file.
+Deleting a playback copy never deletes the original. If the original is missing, restore from a media backup or relink the camera file. A restore brings back the film records in the backup. A team review refusal that this computer already has for a film stays.
 
 ## Film permissions and deletion
 
