@@ -1,6 +1,6 @@
 # Local tracking experiment
 
-Tracking uses frame observations supplied as JSON. It leaves rallies, scores and player totals unchanged. Load a fictional example in Tracking or [extract observations from a short clip](OBSERVATIONS.md). You must supply jersey readings separately. The video tool detects motion and cannot read numbers.
+Tracking uses frame observations supplied as JSON. It leaves rallies, scores and player totals unchanged. Load a fictional example in Tracking or [extract observations from a short clip](OBSERVATIONS.md). Observation extraction can try an opt in local jersey template baseline. Treat its readings as provisional and review them.
 
 ## Routes
 

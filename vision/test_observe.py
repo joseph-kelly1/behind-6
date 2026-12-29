@@ -110,6 +110,25 @@ def test_supplied_jersey_reading_matches_detection_box(tmp_path):
     film = _write_clip(tmp_path / "moving-player.mkv")
     readings = tmp_path / "readings.csv"
     readings.write_text("frame,x1,y1,x2,y2,jersey,confidence\n13,20,30,65,110,7,0.8\n", encoding="utf-8")
-    fixture = observe(film, _project(), "s1", "home", jersey_csv=readings)
+    fixture = observe(film, _project(), "s1", "home", jersey_csv=readings, auto_jersey=True)
     # The synthetic foreground mask box overlaps the supplied crop, so its reading is retained.
     assert any(d.get("jersey") == "7" for frame in fixture["frames"] for d in frame["detections"])
+
+
+def test_auto_jersey_cli_is_opt_in_and_exports_review_crops(tmp_path):
+    import json
+    from vision.observe import main
+
+    film = _write_clip(tmp_path / "moving-player.mkv")
+    project = tmp_path / "project.json"
+    project.write_text(json.dumps(_project()), encoding="utf-8")
+    output = tmp_path / "observations.json"
+    crops = tmp_path / "crops"
+    result = main(["--film", str(film), "--project", str(project), "--set-id", "s1", "--side", "home",
+                   "--auto-jersey", "--jersey-crop-dir", str(crops), "--output", str(output)])
+    assert result == 0
+    fixture = json.loads(output.read_text(encoding="utf-8"))
+    detections = [item for frame in fixture["frames"] for item in frame["detections"]]
+    assert detections
+    assert all(item["jersey"] is None and item["truthPlayerId"] is None for item in detections)
+    assert list(crops.glob("*.png"))

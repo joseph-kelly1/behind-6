@@ -17,9 +17,21 @@ The selected set's `homeLineup` or `awayLineup` supplies `lineup`. The matching 
 
 The foreground model skips detections in its first 12 frames while it learns the scene. Later it emits sufficiently large, upright moving regions. These regions can include parts of a player or combine multiple objects. It can miss a player who stays still. Camera movement, zoom, lighting changes, other moving objects and busy backgrounds can create bad boxes. Review every output before importing it.
 
+## Local jersey reading
+
+Jersey reading is off by default. Add `--auto-jersey` to try a small OpenCV template baseline on each detected motion box. The reader examines the central upper torso and looks for one or two high contrast digits. It uses generated Hershey font templates and downloads no weights or data. It can read clean, large numbers in crops, but it is not general jersey OCR. Font, folds, distance, blur, perspective, partial boxes, and merged motion regions can defeat it. Its confidence is a relative template score, not a calibrated probability. Review every result.
+
+Use `--jersey-crop-dir crops/` to save detected boxes as PNG files. These crops are useful for checking actual footage with the standalone reader:
+
+```sh
+.venv/bin/python -m vision.jersey crops/frame-000018-box-320-140.png
+```
+
+It prints a JSON jersey candidate or `null` when it abstains. The saved files are motion boxes, so inspect and crop further when the player is only partly inside a box. Auto readings only fill detections without a matching manual CSV row. A matching CSV row takes precedence, including a blank jersey value. Reading a number never sets `truthPlayerId` and never assigns a player outside the tracking import's normal lineup vote.
+
 ## Supplied jersey readings
 
-There is no jersey OCR in this experiment. To attach locally reviewed or independently produced readings to detected boxes, pass `--jersey-csv readings.csv`. The CSV must have these columns:
+To attach locally reviewed or independently produced readings to detected boxes, pass `--jersey-csv readings.csv`. The CSV must have these columns:
 
 ```csv
 frame,x1,y1,x2,y2,jersey,confidence
@@ -45,4 +57,4 @@ The resulting JSON can be sent to the existing tracking evaluate route or opened
 
 ## Limits
 
-This is a CPU only experiment with no added packages or external services. It is meant for short clips from a stable, wide view. The detector uses foreground motion rather than a trained person model. It does not provide persistent identities, reliable player segmentation, jersey OCR, camera compensation, ball detection or contact detection. Provisional event candidates stay separate from ground truth. Inspect boxes, readings and cues before using them.
+This is a CPU only experiment with no added packages or external services. It is meant for short clips from a stable, wide view. The detector uses foreground motion rather than a trained person model. It does not provide persistent identities, reliable player segmentation, camera compensation, ball detection or contact detection. Provisional event candidates stay separate from ground truth. Inspect boxes, readings and cues before using them.

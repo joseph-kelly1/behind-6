@@ -11,6 +11,8 @@ from pathlib import Path
 import av
 import cv2
 
+from vision.jersey import read_jersey
+
 
 def load_project_lineup(project: dict, set_id: str, side: str) -> tuple[list[dict], list[dict]]:
     if not isinstance(project, dict) or not isinstance(project.get("sets"), list):
@@ -75,7 +77,7 @@ def load_ball(path: Path | None) -> list[dict]:
     return sorted(result, key=lambda item: item["frame"])
 
 
-def _match_jersey(box: list[float], readings: list[dict]) -> tuple[str | None, float]:
+def _match_jersey(box: list[float], readings: list[dict]) -> tuple[str | None, float, bool]:
     best = None
     best_iou = 0.0
     x1, y1, x2, y2 = box
@@ -88,8 +90,8 @@ def _match_jersey(box: list[float], readings: list[dict]) -> tuple[str | None, f
         if overlap > best_iou:
             best, best_iou = item, overlap
     if best is None or best_iou < 0.3:
-        return None, 0.0
-    return best["jersey"], best["confidence"] * min(1.0, best_iou / 0.6)
+        return None, 0.0, False
+    return best["jersey"], best["confidence"] * min(1.0, best_iou / 0.6), True
 
 
 def _boxes_from_mask(image, mask) -> list[list[float]]:
@@ -151,7 +153,8 @@ def _event_candidates(ball_rows: list[dict], frames: list[dict], frame_height: i
 
 
 def observe(film: Path, project: dict, set_id: str, side: str, *, ball_csv: Path | None = None,
-            jersey_csv: Path | None = None) -> dict:
+            jersey_csv: Path | None = None, auto_jersey: bool = False,
+            jersey_crop_dir: Path | None = None) -> dict:
     players, lineup = load_project_lineup(project, set_id, side)
     readings = load_jersey_readings(jersey_csv)
     ball_rows = load_ball(ball_csv)
@@ -171,7 +174,15 @@ def observe(film: Path, project: dict, set_id: str, side: str, *, ball_csv: Path
             # Ignore the first seconds while the background model learns the fixed camera scene.
             if index >= 12:
                 for box in _boxes_from_mask(image, mask):
-                    jersey, confidence = _match_jersey(box, readings.get(index, []))
+                    jersey, confidence, manual_match = _match_jersey(box, readings.get(index, []))
+                    x1, y1, x2, y2 = (int(value) for value in box)
+                    crop = image[y1:y2, x1:x2]
+                    if jersey_crop_dir is not None:
+                        jersey_crop_dir.mkdir(parents=True, exist_ok=True)
+                        cv2.imwrite(str(jersey_crop_dir / f"frame-{index:06d}-box-{x1}-{y1}.png"), crop)
+                    if auto_jersey and not manual_match:
+                        reading = read_jersey(crop)
+                        jersey, confidence = reading["jersey"], reading["confidence"]
                     detections.append({"box": box, "jersey": jersey, "jerseyConfidence": confidence, "truthPlayerId": None})
             frames.append({"time": stamp - origin, "detections": detections})
     if not frames:
@@ -189,11 +200,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--side", choices=("home", "away"), required=True)
     parser.add_argument("--ball-csv", type=Path)
     parser.add_argument("--jersey-csv", type=Path)
+    parser.add_argument("--auto-jersey", action="store_true",
+                        help="try local OpenCV templates on each detected upper torso; abstains on weak matches")
+    parser.add_argument("--jersey-crop-dir", type=Path,
+                        help="save detected motion box crops for manual review or local crop testing")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
         project = json.loads(args.project.read_text(encoding="utf-8"))
-        fixture = observe(args.film, project, args.set_id, args.side, ball_csv=args.ball_csv, jersey_csv=args.jersey_csv)
+        fixture = observe(args.film, project, args.set_id, args.side, ball_csv=args.ball_csv,
+                          jersey_csv=args.jersey_csv, auto_jersey=args.auto_jersey,
+                          jersey_crop_dir=args.jersey_crop_dir)
         args.output.write_text(json.dumps(fixture, indent=2) + "\n", encoding="utf-8")
     except (OSError, json.JSONDecodeError, ValueError) as exc:
         parser.error(str(exc))
