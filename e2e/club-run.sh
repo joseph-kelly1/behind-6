@@ -54,8 +54,8 @@ tar -C "$ROOT" \
   -cf - . | tar -C "$WORKDIR" -xf -
 
 if [[ -d "$ROOT/web/node_modules" ]]; then
-  mkdir -p "$APP_ROOT/web"
-  cp -a "$ROOT/web/node_modules" "$APP_ROOT/web/node_modules"
+  # Tool caches can change while another check runs, so leave them behind.
+  tar -C "$ROOT/web" --exclude='node_modules/.vite*' --exclude='node_modules/.tmp' -cf - node_modules | tar -C "$APP_ROOT/web" -xf -
 fi
 if [[ -d "$ROOT/.venv" ]]; then
   cp -a "$ROOT/.venv" "$APP_ROOT/.venv"
@@ -121,7 +121,7 @@ export BEHIND6_CLUB_E2E=1
 
 (
   cd "$APP_ROOT"
-  uv run --python 3.13 uvicorn server.main:app --host 127.0.0.1 --port "$PORT"
+  "$PYTHON_BIN" -m uvicorn server.main:app --host 127.0.0.1 --port "$PORT"
 ) >"$CLIPDIR/server.log" 2>&1 &
 SERVER_PID=$!
 

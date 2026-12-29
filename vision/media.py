@@ -251,11 +251,16 @@ def _merge_render_clips(intervals, duration, before, after):
     return merged
 
 
+def _clip_ticks(clip):
+    return tuple(
+        clip.get(f"{edge}Tick", int(round(clip[edge] / float(_TIME_BASE)))) for edge in ("start", "end")
+    )
+
+
 def _clip_for_time(clips, stamp, duration):
     tick = int(round(stamp / float(_TIME_BASE)))
     for clip in clips:
-        start_tick = clip.get("startTick", int(round(clip["start"] / float(_TIME_BASE))))
-        end_tick = clip.get("endTick", int(round(clip["end"] / float(_TIME_BASE))))
+        start_tick, end_tick = _clip_ticks(clip)
         if start_tick <= tick < end_tick:
             return clip
         if tick >= end_tick and clip["end"] >= duration - 1e-6 and tick <= int(round(duration / float(_TIME_BASE))) + 1:
@@ -302,11 +307,13 @@ def _slice_audio_frame(frame, stamp, clips, duration):
     rate = frame.sample_rate
     samples = frame.to_ndarray()
     count = frame.samples
+    ticks = np.rint((stamp + np.arange(count) / rate) / float(_TIME_BASE))
     keep = np.zeros(count, dtype=bool)
-    for index in range(count):
-        sample_time = stamp + index / rate
-        if _clip_for_time(clips, sample_time, duration) is not None:
-            keep[index] = True
+    for clip in clips:
+        start_tick, end_tick = _clip_ticks(clip)
+        keep |= (ticks >= start_tick) & (ticks < end_tick)
+        if clip["end"] >= duration - 1e-6:
+            keep |= (ticks >= end_tick) & (ticks <= int(round(duration / float(_TIME_BASE))) + 1)
     if not np.any(keep):
         return None
     if np.all(keep):
