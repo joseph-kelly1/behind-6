@@ -31,6 +31,8 @@ MAX_ATTEMPTS = 3
 POLL_SECONDS = 1.0
 LIST_LIMIT = 50
 MAX_SOURCES = 500
+# Queued or running jobs one club member can have. Local mode has no members and no limit.
+MAX_WAITING = 5
 MAX_PADDING = 10.0
 MIN_CONTACT_CLIP = 0.5
 DEFAULT_PADDING = {"rally": (2.0, 1.0), "contact": (1.0, 1.0)}
@@ -342,6 +344,17 @@ def enqueue(store, kind: str, params: dict, key: str, member_id: str | None, fre
                 continue
             if kind != "reel" or _reel_exists(store, conn, json.loads(row["result"])["reelId"]):
                 return row["job_id"], True
+        if member_id is not None:
+            waiting = conn.execute(
+                """SELECT COUNT(*) FROM jobs
+                   WHERE created_by = ? AND cancel_requested = 0 AND status IN ('queued', 'running')""",
+                (member_id,),
+            ).fetchone()[0]
+            if waiting >= MAX_WAITING:
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"You already have {MAX_WAITING} jobs waiting. Wait for one to finish or cancel one.",
+                )
         job_id = new_id("job")
         conn.execute(
             """INSERT INTO jobs (job_id, kind, input_key, params, status, created_by, created_at, updated_at)

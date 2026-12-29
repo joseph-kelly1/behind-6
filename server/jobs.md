@@ -53,6 +53,8 @@ Suggestion jobs run the local detector only. The result is `{ "intervals": [ { "
 
 The input key covers the kind, video, source ids, intervals, padding, mode and the source digest, or the video and detector settings for suggestions. A request with the same key returns the queued or running job. It also returns a finished job while its reel file exists. A rebuild always renders again unless an identical job is waiting or running. Failed and cancelled jobs are never reused.
 
+In club mode a member can have 5 jobs queued or running. A new job past that answers 429 with a message. A request that returns an existing job still works. Local mode has no limit.
+
 ### Reel
 
 ```
