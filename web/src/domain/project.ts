@@ -8,6 +8,12 @@ export function teamOf(project: Project, side: Side): Team {
   return side === 'home' ? project.home : project.away
 }
 
+// A blank number (a plain shirt) shows the name alone. Mirrors scoring/rules.py.
+export function formatPlayer(player: Pick<Player, 'name' | 'number'>): string {
+  const number = player.number.trim()
+  return number ? `#${number} ${player.name}` : player.name
+}
+
 export function playerLabel(project: Project, side: Side, playerId: string | null): string {
   if (!playerId) {
     return 'Unknown'
@@ -16,7 +22,7 @@ export function playerLabel(project: Project, side: Side, playerId: string | nul
   if (!player) {
     return 'Unknown'
   }
-  return `#${player.number} ${player.name}`
+  return formatPlayer(player)
 }
 
 export function findSet(project: Project, setId: string): MatchSet | null {

@@ -1,4 +1,5 @@
 import type { MatchSet, Project, Side } from '../schema.ts'
+import { formatPlayer } from './project.ts'
 import { scoreSet, type ScoreState } from './score.ts'
 
 // Mirrors scoring/rules.py. Every rule is optional and a missing rule is not checked.
@@ -83,7 +84,7 @@ export function ruleWarnings(project: Project, setId?: string): RuleWarning[] {
 
 function playerName(project: Project, team: Side, playerId: string): string {
   const person = project[team].players.find((player) => player.id === playerId)
-  return person ? `#${person.number} ${person.name}` : playerId
+  return person ? formatPlayer(person) : playerId
 }
 
 function checkSet(project: Project, set: MatchSet, number: number, rules: Rules, warnings: RuleWarning[]) {

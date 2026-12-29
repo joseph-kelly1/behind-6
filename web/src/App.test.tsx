@@ -197,6 +197,26 @@ describe('Behind 6 app', () => {
     expect(screen.queryByRole('button', { name: /Rally 2 ·/ })).not.toBeInTheDocument()
   })
 
+  it('shows a player with a blank number as the name alone', async () => {
+    localStorage.clear()
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('offline'))))
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Behind 6' })
+    const sample = cloneSample()
+    const first = sample.home.players.find((player) => player.id === sample.sets[0]!.homeLineup[0])!
+    await user.click(screen.getByRole('button', { name: 'Team' }))
+    const slot = sample.home.players.findIndex((player) => player.id === first.id) + 1
+    const number = screen.getByLabelText(`${sample.home.name} player ${slot} number`)
+    expect(number).toHaveAttribute('placeholder', 'No number')
+    expect(screen.getByText('Leave the number blank for a player in a plain shirt.')).toBeInTheDocument()
+    await user.clear(number)
+    await user.click(screen.getByRole('button', { name: 'Review' }))
+    await user.click(screen.getByRole('button', { name: /Rally 1 ·/ }))
+    expect(screen.getByText(`1. ${first.name}`)).toBeInTheDocument()
+    expect(screen.queryByText(`1. #${first.number} ${first.name}`)).not.toBeInTheDocument()
+  })
+
   it('keeps the local sample free of a login form', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('offline'))))
     render(<App />)

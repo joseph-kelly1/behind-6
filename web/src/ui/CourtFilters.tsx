@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { attackTypeOf } from '../domain/attack.ts'
 import type { FilterCriteria } from '../domain/filters.ts'
+import { formatPlayer } from '../domain/project.ts'
 import type { Project, SavedFilter } from '../schema.ts'
 
 const OUTCOMES = ['play', 'kill', 'error', 'ace', 'dig', 'miss']
@@ -53,7 +54,7 @@ export function CourtFilters({ project, criteria, wholeMatch, canSave, onCriteri
         {select('Hitter or player', criteria.playerId ?? '', (next) => set('playerId', next), [
           ['', 'Anyone'],
           ['unknown', 'Unknown'],
-          ...teams.flatMap(([, team]) => team.players.map((player): [string, string] => [player.id, `#${player.number} ${player.name}`])),
+          ...teams.flatMap(([, team]) => team.players.map((player): [string, string] => [player.id, formatPlayer(player)])),
         ])}
         {select('Rotation number', String(criteria.rotation ?? ''), (next) => set('rotation', next ? Number(next) : ''), [
           ['', 'Any'],
@@ -103,7 +104,7 @@ export function CourtFilters({ project, criteria, wholeMatch, canSave, onCriteri
                       set('onCourt', next.length ? next : '')
                     }}
                   />
-                  {' '}#{player.number} {player.name}
+                  {' '}{formatPlayer(player)}
                 </label>
               ))}
             </fieldset>

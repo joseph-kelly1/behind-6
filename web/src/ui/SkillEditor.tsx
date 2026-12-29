@@ -1,5 +1,5 @@
 import type { Contact, MatchSet, Project, Rally, Side, Skill } from '../schema.ts'
-import { playerLabel, teamOf, updateContact } from '../domain/project.ts'
+import { formatPlayer, playerLabel, teamOf, updateContact } from '../domain/project.ts'
 
 const SKILLS: Skill[] = ['serve', 'reception', 'set', 'attack', 'block', 'dig']
 const OUTCOMES: Record<Skill, string[]> = {
@@ -43,10 +43,10 @@ export function SkillEditor({ project, set, rally, contact, onCourtIds, onChange
         <select value={contact.playerId ?? ''} onChange={(event) => patch({ playerId: event.target.value || null })}>
           <option value="">Unknown</option>
           {onCourt.map((player) => (
-            <option key={player.id} value={player.id}>On court #{player.number} {player.name}</option>
+            <option key={player.id} value={player.id}>On court {formatPlayer(player)}</option>
           ))}
           {bench.map((player) => (
-            <option key={player.id} value={player.id}>#{player.number} {player.name}</option>
+            <option key={player.id} value={player.id}>{formatPlayer(player)}</option>
           ))}
         </select>
       </label>
@@ -135,7 +135,7 @@ export function SkillEditor({ project, set, rally, contact, onCourtIds, onChange
                       patch({ participants: [...current] })
                     }}
                   />
-                  #{player.number} {player.name}
+                  {formatPlayer(player)}
                 </label>
               )
             })}

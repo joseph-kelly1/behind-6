@@ -56,6 +56,7 @@ import {
   blankSet,
   canComplete,
   findSet,
+  formatPlayer,
   playerLabel,
   relinkVideo,
   replaceSet,
@@ -1311,7 +1312,7 @@ export default function App() {
                             const occupiedElsewhere = active.includes(player.id) && active[lineupSlot - 1] !== player.id
                             const noOp = active[lineupSlot - 1] === player.id && lineupKind !== 'return'
                             const invalidReturn = lineupKind === 'return' && active[lineupSlot - 1] !== player.id
-                            return <option key={player.id} value={player.id} disabled={occupiedElsewhere || noOp || invalidReturn}>#{player.number} {player.name}</option>
+                            return <option key={player.id} value={player.id} disabled={occupiedElsewhere || noOp || invalidReturn}>{formatPlayer(player)}</option>
                           })}
                         </select>
                       </label>
@@ -1577,7 +1578,7 @@ export default function App() {
                 <option value="">Any</option>
                 <option value="unknown">Unknown</option>
                 {[...project.home.players, ...project.away.players].map((player) => (
-                  <option key={player.id} value={player.id}>#{player.number} {player.name}</option>
+                  <option key={player.id} value={player.id}>{formatPlayer(player)}</option>
                 ))}
               </select>
             </label>
@@ -1796,7 +1797,7 @@ export default function App() {
                         const players = team.players.map((item) => item.id === player.id ? { ...item, name: event.target.value } : item)
                         commit({ ...project, [side]: { ...team, players } })
                       }} />
-                      <input aria-label={`${team.name} player ${index + 1} number`} value={player.number} onChange={(event) => {
+                      <input aria-label={`${team.name} player ${index + 1} number`} placeholder="No number" value={player.number} onChange={(event) => {
                         const players = team.players.map((item) => item.id === player.id ? { ...item, number: event.target.value } : item)
                         commit({ ...project, [side]: { ...team, players } })
                       }} />
@@ -1810,6 +1811,7 @@ export default function App() {
               )
             })}
           </div>
+          <p className="hint">Leave the number blank for a player in a plain shirt.</p>
           <RulesPanel project={project} onChange={commit} />
           <h2>Set start</h2>
           <p className="hint">Starting slots, first serve, rotation and court ends stay on this page. Later points use the pre-rally rotation from the score.</p>
@@ -1844,7 +1846,7 @@ export default function App() {
                           mutateSet(side === 'home' ? { ...currentSet, homeLineup: next } : { ...currentSet, awayLineup: next })
                         }}
                       >
-                        {team.players.map((player) => <option key={player.id} value={player.id}>#{player.number} {player.name}</option>)}
+                        {team.players.map((player) => <option key={player.id} value={player.id}>{formatPlayer(player)}</option>)}
                       </select>
                     </label>
                   ))}
