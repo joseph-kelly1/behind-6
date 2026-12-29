@@ -30,7 +30,7 @@ Model improvement and public demo have no feature behind them. The server only r
 
 `DELETE /api/footage/{id}` needs admin. Body `{ videoId, scope, digest }`. `videoId` must repeat the id in the path, or the server answers 400. If the files, reels, live jobs or sets changed since the preview, the server answers 409 and deletes nothing.
 
-`POST /api/footage/{id}/rebuild-playback` needs admin. It encodes the playback copy again from the original.
+`POST /api/footage/{id}/rebuild-playback` needs admin. It makes the playback copy again from the original.
 
 `POST /api/footage/{id}/carry-restriction` needs edit. Body `{ from }`. The web app calls it on relink. If the old film did not allow team review, the new film takes the same value. It never grants a permission.
 
