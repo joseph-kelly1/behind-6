@@ -48,6 +48,16 @@ For example, in the sample, substitute Casey Nguyen for Maya Chen in Harbor's fi
 
 Older lineup records marked inactive do not change the six on court. Check them against the scorebook before entering a replacement. Correct any conflicts in rally order. For local video analysis, [split the recording at lineup changes](OBSERVATIONS.md) and give each clip its first rally ID.
 
+## Build and keep reels
+
+In Report, set the named filter, then go to "Export library". Choose a clip mode. "Full rally" cuts each matching rally. "Each contact" cuts a short window around each matching contact. Set the seconds before and after, from 0 to 10, and choose "Queue reel". The server renders one reel at a time while you keep working. You can cancel a waiting or running reel and retry a failed one. If the server stops during a render, it starts that reel again when it next runs.
+
+A reel is marked "Out of date" when a source rally or contact changed after the reel was made, for example a corrected boundary, winner or player. "Rebuild" makes a new reel from the same rallies with their current times and keeps the old one. Rebuild does not add rallies that now match the filter. Queue a new reel for that. "Delete" removes the reel file and never the match film. Reels made before the library existed show no status because the app did not record their rallies.
+
+Backups do not include reels. Save the MP4 files you want to hand over.
+
+An import is refused when the disk does not have room for the film and its playback copy, or when the app cannot decode the film. Free some space, or convert the film to MP4 (H.264), and import it again.
+
 ## Export a CSV report
 
 `GET /api/export.csv` downloads the six skill team and player report. Optional query fields match the match report:

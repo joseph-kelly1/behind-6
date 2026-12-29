@@ -81,6 +81,7 @@ import { clearPrivateCache, downloadText, exportProjectJson, loadLocalProject, l
 import { cloneSample } from './sample.ts'
 import type { ClubSummary, Correction, HistoryRevision, MatchReport, MatchSet, Member, Playlist, Policy, Project, Rally, Report, Session, Side, Skill } from './schema.ts'
 import { BulkReviewPanel } from './ui/BulkReviewPanel.tsx'
+import { ExportsPanel } from './ui/ExportsPanel.tsx'
 import { ClubAdminPanel, ClubLoginScreen, ClubSetupPanel } from './ui/ClubScreens.tsx'
 import { CourtDiagram, pathsForSet } from './ui/CourtDiagram.tsx'
 import { HistoryPanel } from './ui/HistoryPanel.tsx'
@@ -1630,6 +1631,9 @@ export default function App() {
               {' · '}
               <a href={reelLinks.manifestUrl}>Download manifest</a>
             </p>
+          ) : null}
+          {source === 'api' && exportAllowed ? (
+            <ExportsPanel setId={currentSet.id} matches={matches} reelName={filterName.trim() || 'Reel'} revision={project.revision} dirty={dirty} />
           ) : null}
           <h2>Complete set</h2>
           <div className="grid-2">
