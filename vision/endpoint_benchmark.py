@@ -19,6 +19,8 @@ if __package__ in (None, ""):
 from vision.rally_benchmark import load_json
 
 TARGET_METRES = 0.75
+# A median over a few of the marked points says little about the rest, so a pass needs this share measured.
+MIN_MEASURED_SHARE = 0.9
 
 
 def contact_ends(project: object, label: str) -> dict[tuple[str, str], tuple[str, tuple[float, float] | None]]:
@@ -65,6 +67,14 @@ def compare(reference: object, candidate: object, cameras: dict[str, str]) -> di
     for (camera, skill), group in sorted(groups.items()):
         errors = group["errors"]
         middle = median(errors) if errors else None
+        if middle is None:
+            decision = "unavailable"
+        elif middle >= TARGET_METRES:
+            decision = "fail"
+        elif len(errors) < MIN_MEASURED_SHARE * group["count"]:
+            decision = "not enough measured points"
+        else:
+            decision = "pass"
         rows.append({
             "camera": camera,
             "skill": skill,
@@ -73,9 +83,9 @@ def compare(reference: object, candidate: object, cameras: dict[str, str]) -> di
             "missingShare": 1 - len(errors) / group["count"],
             "medianMetres": middle,
             "p90Metres": percentile(errors, 0.9) if errors else None,
-            "decision": "unavailable" if middle is None else ("pass" if middle < TARGET_METRES else "fail"),
+            "decision": decision,
         })
-    return {"targetMedianMetres": TARGET_METRES, "rows": rows}
+    return {"targetMedianMetres": TARGET_METRES, "minimumMeasuredShare": MIN_MEASURED_SHARE, "rows": rows}
 
 
 def main(argv: list[str] | None = None) -> int:
