@@ -7,8 +7,11 @@ from threading import RLock
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import Response
 
 from scoring.season import project_digest, season_report
+from scoring.season_analysis import analysis, contributing_plays, match_rows, parse_date, select
+from server.season_csv import build_season_csv
 from server.validate import validate_project
 
 _locks: dict[str, RLock] = {}
@@ -142,6 +145,63 @@ def register_season_routes(app: FastAPI, resolve_store, require_access) -> None:
             result = response(data)
             return {"imported": imported, "updated": updated, "skipped": skipped, **result}
 
+    def stored(request: Request) -> dict:
+        store = resolve_store(request)
+        with lock_for(store):
+            return load(store)
+
+    @app.get("/api/season/analysis")
+    def season_analysis(request: Request):
+        require_access(request, "read")
+        filters = _filters(request)
+        data = stored(request)
+        return analysis(data["entries"], data.get("aliases", {}), filters)
+
+    @app.get("/api/season/plays")
+    def season_plays(request: Request, measure: str, of: str = ""):
+        require_access(request, "read")
+        filters = _filters(request)
+        data = stored(request)
+        found = contributing_plays(data["entries"], data.get("aliases", {}), filters, measure, of)
+        if found is None:
+            raise HTTPException(status_code=400, detail="That measure does not exist")
+        return found
+
+    @app.get("/api/season/export.csv")
+    def season_csv(request: Request):
+        require_access(request, "export")
+        filters = _filters(request)
+        if not filters.get("team"):
+            raise HTTPException(status_code=400, detail="Choose your team before you export CSV")
+        data = stored(request)
+        selection = select(data["entries"], data.get("aliases", {}), filters)
+        report = analysis(data["entries"], data.get("aliases", {}), filters, selection)
+        report["teamMatchRows"] = match_rows(selection, "")
+        return Response(build_season_csv(report, filters), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="behind6-season.csv"'})
+
+    @app.post("/api/season/date")
+    async def set_match_date(request: Request):
+        require_access(request, "edit")
+        store = resolve_store(request)
+        try:
+            body = await request.json()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Date body must be JSON") from exc
+        if not isinstance(body, dict) or not isinstance(body.get("matchKey"), str):
+            raise HTTPException(status_code=400, detail="matchKey must name a season match")
+        played = body.get("playedAt")
+        if played is not None and parse_date(played) != played:
+            raise HTTPException(status_code=400, detail="Enter the date as YYYY-MM-DD")
+        with lock_for(store):
+            data = load(store)
+            entry = next((item for item in data["entries"] if item["matchKey"] == body["matchKey"]), None)
+            if entry is None:
+                raise HTTPException(status_code=404, detail="That match is not in the season")
+            entry["playedAt"] = played
+            save(store, data)
+        return {"matchKey": entry["matchKey"], "playedAt": played}
+
     @app.post("/api/season/export")
     def export_season(request: Request):
         require_access(request, "export")
@@ -192,6 +252,20 @@ def register_season_routes(app: FastAPI, resolve_store, require_access) -> None:
                 raise HTTPException(status_code=400, detail="Season bundle cannot be summarized") from exc
             save(store, data)
             return response(data)
+
+
+def _filters(request: Request) -> dict:
+    filters = {}
+    for key in ("tournament", "team", "opponent", "player", "sets", "dateFrom", "dateTo"):
+        value = request.query_params.get(key)
+        if value:
+            filters[key] = value
+    if filters.get("sets", "all") not in ("all", "complete"):
+        raise HTTPException(status_code=400, detail="sets must be all or complete")
+    for key in ("dateFrom", "dateTo"):
+        if key in filters and parse_date(filters[key]) != filters[key]:
+            raise HTTPException(status_code=400, detail="Enter the date as YYYY-MM-DD")
+    return filters
 
 
 def _tournaments(entries: list[dict], aliases: dict) -> list[dict]:

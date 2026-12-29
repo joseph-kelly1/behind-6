@@ -6,7 +6,7 @@ from collections import defaultdict
 import hashlib
 import json
 
-from scoring.match_stats import match_stats
+from scoring.match_stats import DEFAULT_RUBRIC, match_stats
 from scoring.rotations import walk_set
 
 
@@ -27,6 +27,17 @@ def player_key(side: str, player: dict, match_id: str) -> str:
     return f"match:{match_id}:{side}:{player['id']}"
 
 
+def roster_key(entry: dict, side: str, player: dict, aliases: dict) -> str:
+    """Apply the saved aliases to one roster player of one season match."""
+    return aliases.get(f"{entry['matchKey']}:{side}:{player['id']}",
+                       aliases.get(f"{side}:{player['id']}", player_key(side, player, entry["id"])))
+
+
+def rubric_version(project: dict) -> str:
+    value = project.get("rubricVersion")
+    return value if isinstance(value, str) and value else DEFAULT_RUBRIC
+
+
 def season_report(entries: list[dict], aliases: dict[str, str] | None = None) -> dict:
     """Aggregate scores and verified stats across registered match snapshots."""
     aliases = aliases or {}
@@ -43,7 +54,7 @@ def season_report(entries: list[dict], aliases: dict[str, str] | None = None) ->
         aggregate_teams = {side: defaultdict(int) for side in ("home", "away")}
         for side in ("home", "away"):
             for p in project[side].get("players", []):
-                key = aliases.get(f"{entry['matchKey']}:{side}:{p['id']}", aliases.get(f"{side}:{p['id']}", player_key(side, p, entry["id"])))
+                key = roster_key(entry, side, p, aliases)
                 row = players.setdefault(key, {"playerKey": key, "name": p["name"], "team": team_names[side], "matches": 0,
                                                 "stats": defaultdict(int), "identitySources": []})
                 row["identitySources"].append({"matchId": entry["id"], "side": side, "playerId": p["id"]})
@@ -53,7 +64,8 @@ def season_report(entries: list[dict], aliases: dict[str, str] | None = None) ->
             if line["playerId"] is None:
                 key = f"match:{entry['id']}:{side}:unknown"
             else:
-                key = aliases.get(f"{entry['matchKey']}:{side}:{line['playerId']}", aliases.get(f"{side}:{line['playerId']}", player_key(side, found, entry["id"]) if found else f"match:{entry['id']}:{side}:unknown"))
+                key = roster_key(entry, side, found, aliases) if found else aliases.get(
+                    f"{entry['matchKey']}:{side}:{line['playerId']}", aliases.get(f"{side}:{line['playerId']}", f"match:{entry['id']}:{side}:unknown"))
             row = players.setdefault(key, {"playerKey": key, "name": found["name"] if found else "Unknown", "team": team_names[side], "matches": 0,
                                            "stats": defaultdict(int), "identitySources": []})
             for stat in ("attackAttempts", "attackKills", "attackErrors", "serveAces", "digs", "setAssists", "blockSolos", "blockAssists", "blockShares", "receptionGraded", "receptionPositive"):
@@ -84,4 +96,5 @@ def season_report(entries: list[dict], aliases: dict[str, str] | None = None) ->
         values["hittingPct"] = (values.get("attackKills", 0) - values.get("attackErrors", 0)) / attempts if attempts else None
         player_rows.append({**row, "stats": values})
     player_rows.sort(key=lambda row: (row["team"].casefold(), row["name"].casefold(), row["playerKey"]))
-    return {"matches": matches, "players": player_rows, "totals": totals, "matchCount": len(matches)}
+    return {"matches": matches, "players": player_rows, "totals": totals, "matchCount": len(matches),
+            "rubricVersions": sorted({rubric_version(entry["project"]) for entry in entries})}
