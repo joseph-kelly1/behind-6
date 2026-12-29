@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "revision": 1,
+  "name": "Fictional endpoint fixture. Not an accuracy claim.",
+  "sets": [
+    {
+      "id": "synthetic-set",
+      "name": "Synthetic set",
+      "rallies": [
+        {
+          "id": "r1",
+          "contacts": [
+            {
+              "id": "a1",
+              "skill": "attack",
+              "end": {
+                "x": 2,
+                "y": 14
+              }
+            },
+            {
+              "id": "a2",
+              "skill": "attack",
+              "end": {
+                "x": 4,
+                "y": 15
+              }
+            },
+            {
+              "id": "a3",
+              "skill": "attack",
+              "end": {
+                "x": 6,
+                "y": 13
+              }
+            },
+            {
+              "id": "s1",
+              "skill": "serve",
+              "end": {
+                "x": 5,
+                "y": 16
+              }
+            },
+            {
+              "id": "u1",
+              "skill": "attack",
+              "end": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
