@@ -3,6 +3,7 @@ import { ApiError } from '../api.ts'
 import { canAdmin, canEditProject, canExport } from '../domain/access.ts'
 import type { Project, Session } from '../schema.ts'
 import { exportSeason, getSeason, importSeason, restoreSeason, type SeasonPlayer, type SeasonState } from '../season.ts'
+import { SeasonAnalysisPanel } from './SeasonAnalysisPanel.tsx'
 
 type Props = { session: Session; project: Project; dirty: boolean }
 const EMPTY_PLAYERS: SeasonPlayer[] = []
@@ -35,6 +36,7 @@ export function SeasonPanel({ session, project, dirty }: Props) {
   const [includeCurrent, setIncludeCurrent] = useState(false)
   const [aliases, setAliases] = useState<Record<string, string | null>>({})
   const [linksOpen, setLinksOpen] = useState(false)
+  const [measuresOpen, setMeasuresOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
@@ -184,9 +186,14 @@ export function SeasonPanel({ session, project, dirty }: Props) {
           {dirty ? <p className="hint">Save the current project before adding it to the season.</p> : null}
           {files.length ? <p className="hint">{files.length} project file{files.length === 1 ? '' : 's'} selected.</p> : null}
         </div> : null}
+        <details className="season-links" onToggle={(event) => setMeasuresOpen(event.currentTarget.open)}>
+          <summary>Team and player measures</summary>
+          {measuresOpen ? <SeasonAnalysisPanel canEdit={canEdit} canExport={canExportData} version={season} /> : null}
+        </details>
         {current ? <>
           <h3>{selectedTournament || 'All tournaments'}</h3>
           <p className="hint">{current.matches.length} matches, {current.totals.sets} complete sets, {current.totals.homePoints + current.totals.awayPoints} points.</p>
+          {current.rubricVersions && current.rubricVersions.length > 1 ? <p className="banner">These matches use different rubric versions: {current.rubricVersions.join(', ')}. Grades and club measures may not compare.</p> : null}
           <div className="season-table-wrap">
             <table>
               <thead><tr><th>Match</th><th>Sets</th><th>Score</th><th>Status</th></tr></thead>

@@ -13,6 +13,28 @@ The file picker identifies projects by their contents. A changed file can create
 
 Imported projects never replace the active project or copy media. A club member with edit access can import matches. A club's season data lives in the same per-club SQLite database as its project.
 
+## Team and player measures
+
+Open "Team and player measures" and choose "Our team". The season view does not guess which team is yours. It matches team names after ignoring case and extra spaces, lists the spellings it counted as one team, and lists every included match with the side you played. A match where both teams have the chosen name is left out with a warning.
+
+Filters combine: tournament, opponent, date range, player and set status. The counts under the filters describe the current selection.
+
+- "All sets" counts confirmed plays from every set, including incomplete sets. This matches the player totals in the report below. "Complete sets only" counts sets that are marked complete and have no scoring conflicts.
+- Only confirmed rallies with a winner count. Replays and unconfirmed rallies add nothing.
+- A date filter leaves out matches with an unknown date and says how many. An officer with edit access can set each date under "Match dates".
+- A blank opponent name shows as unknown.
+- The player filter narrows the player table, the match by match table, the court map and the CSV player rows. Team measures still cover every selected match.
+
+Each rate divides the summed numerator by the summed denominator across matches. It is never an average of match or player rates. An empty denominator shows as "Not available". The counts come from the same counters as the [match statistics](../scoring/match_stats.md). The team's reviewed dig rate is successful digs on assigned opportunities divided by those opportunities. A player's reviewed dig rate is all their successful digs divided by their assigned opportunities, as in the match report, so it can exceed 1 when digs were not marked as opportunities.
+
+If the selected matches use different rubric versions, the report says so.
+
+"Show" and the player table cells list the matches and rally IDs behind a total. The season bundle has no film. Open the [match backup](OFFICER.md#handoff-to-the-next-officer) of a listed match to play its rallies.
+
+The court map draws confirmed attacks and serves with our team on the left in every match. A path is mapped when it has both a start and an end. The rest are counted as unmapped.
+
+"Download season CSV" needs export access and a chosen team. It holds the filters, the included matches, one row per player and one table per team measure. Cells that a spreadsheet would read as formulas start with an apostrophe.
+
 ## Player identity
 
 The server keeps players separate by default. A shared name or jersey number does not prove that two records represent the same person. Open "Link player records", check the match and team, choose the matching player and save the links. To undo a link, choose "Keep separate" and save again.
@@ -24,6 +46,14 @@ Unknown contacts remain in the unknown player row for their team. The report doe
 ## API
 
 `GET /api/season` returns tournament groups and the season report.
+
+`GET /api/season/analysis` returns the filtered measures. The query parameters are `team`, `tournament`, `opponent` (`?unknown` for a blank name), `dateFrom`, `dateTo` (both `YYYY-MM-DD`), `player` and `sets` (`all` or `complete`). Without `team` it returns the filter choices and no measures.
+
+`GET /api/season/plays` takes the same parameters plus `measure` and, for a player total, `of` with the player key.
+
+`GET /api/season/export.csv` takes the same parameters and requires export access.
+
+`POST /api/season/date` accepts `{"matchKey": "game-a", "playedAt": "2026-11-07"}` and requires edit access. A null `playedAt` clears the date. The date is stored in the existing `playedAt` field of the season entry, so the bundle format stays at version 1.
 
 `POST /api/season/import` accepts this JSON body:
 
