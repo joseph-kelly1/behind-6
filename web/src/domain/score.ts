@@ -26,7 +26,7 @@ export type ScoreState = {
   conflicts: string[]
 }
 
-const SKIPPED_LINEUP_KINDS = new Set(['substitution', 'libero', 'return'])
+const LINEUP_CHANGE_KINDS = new Set(['substitution', 'libero', 'return'])
 
 export function otherSide(side: Side): Side {
   return side === 'home' ? 'away' : 'home'
@@ -51,6 +51,71 @@ export function referenceRotation(row: Pick<WalkRow, 'homeRotation' | 'awayRotat
 
 function cloneLineup(lineup: string[]): string[] {
   return lineup.slice(0, 6)
+}
+
+function applyLineupChange(
+  change: LineupChange,
+  homeLineup: string[],
+  awayLineup: string[],
+  liberoReplacements: Map<string, string>,
+  activeLibero: Map<Side, string>,
+  substitutionReplacements: Map<string, string[]>,
+): string | null {
+  if (!LINEUP_CHANGE_KINDS.has(change.kind)) return null
+  if (change.lineupVersion !== 1) return null
+  if ((change.team !== 'home' && change.team !== 'away') || !Number.isInteger(change.slot) || (change.slot ?? 0) < 1 || (change.slot ?? 0) > 6 || !change.playerId) {
+    return `Lineup change ${change.id} needs a team, slot from 1 through 6 and player.`
+  }
+  const slot = change.slot ?? 0
+  const lineup = change.team === 'home' ? homeLineup : awayLineup
+  const slotIndex = slot - 1
+  const replacementKey = `${change.team}:${slot}`
+  const displacedPlayers = [
+    ...[...substitutionReplacements.entries()].filter(([key]) => key.startsWith(`${change.team}:`)).flatMap(([, stack]) => stack),
+    ...[...liberoReplacements.entries()].filter(([key]) => key.startsWith(`${change.team}:`)).map(([, playerId]) => playerId),
+  ]
+  if (change.kind === 'libero') {
+    if (lineup[slotIndex] === change.playerId) return `Lineup change ${change.id} is a no-op.`
+    if (activeLibero.has(change.team)) return `Lineup change ${change.id} would put two liberos on court for ${change.team}.`
+    if (liberoReplacements.has(replacementKey)) return `Lineup change ${change.id} replaces an active libero slot.`
+    if (displacedPlayers.includes(change.playerId)) return `Lineup change ${change.id} would move a player due to return in another slot.`
+    if (lineup.includes(change.playerId)) return `Lineup change ${change.id} would place ${change.playerId} in two slots.`
+    liberoReplacements.set(replacementKey, lineup[slotIndex]!)
+    activeLibero.set(change.team, change.playerId)
+    lineup[slotIndex] = change.playerId
+    return null
+  }
+  if (change.kind === 'return' && liberoReplacements.has(replacementKey)) {
+    const displaced = liberoReplacements.get(replacementKey)!
+    if (lineup[slotIndex] !== change.playerId || activeLibero.get(change.team) !== change.playerId) {
+      return `Lineup change ${change.id} does not match the active libero in slot ${slot}.`
+    }
+    lineup[slotIndex] = displaced
+    liberoReplacements.delete(replacementKey)
+    activeLibero.delete(change.team)
+    return null
+  }
+  if (change.kind === 'return') {
+    const stack = substitutionReplacements.get(replacementKey)
+    if (!stack?.length || lineup[slotIndex] !== change.playerId) return `Lineup change ${change.id} has no matching substitution to return.`
+    const displaced = stack.at(-1)!
+    if (lineup.some((id, index) => index !== slotIndex && id === displaced)) return `Lineup change ${change.id} cannot return ${displaced} because that player is active in another slot.`
+    stack.pop()
+    if (!stack.length) substitutionReplacements.delete(replacementKey)
+    lineup[slotIndex] = displaced
+    return null
+  }
+  if (liberoReplacements.has(replacementKey)) return `Lineup change ${change.id} cannot substitute in a slot with an active libero.`
+  if (lineup[slotIndex] === change.playerId) return `Lineup change ${change.id} is a no-op.`
+  if (lineup.includes(change.playerId) && lineup[slotIndex] !== change.playerId) {
+    return `Lineup change ${change.id} would place ${change.playerId} in two slots.`
+  }
+  if (displacedPlayers.includes(change.playerId)) return `Lineup change ${change.id} would move a player due to return in another slot.`
+  const stack = substitutionReplacements.get(replacementKey) ?? []
+  stack.push(lineup[slotIndex]!)
+  substitutionReplacements.set(replacementKey, stack)
+  lineup[slotIndex] = change.playerId
+  return null
 }
 
 function applyScoreChange(
@@ -122,6 +187,9 @@ export function scoreSet(set: MatchSet): ScoreState {
   const homeLineup = cloneLineup(set.homeLineup)
   const awayLineup = cloneLineup(set.awayLineup)
   const rows: WalkRow[] = []
+  const liberoReplacements = new Map<string, string>()
+  const activeLibero = new Map<Side, string>()
+  const substitutionReplacements = new Map<string, string[]>()
   const conflicts: string[] = []
   const changesByRally = new Map<string, LineupChange[]>()
   const knownRallies = new Set(set.rallies.map((rally) => rally.id))
@@ -145,7 +213,16 @@ export function scoreSet(set: MatchSet): ScoreState {
   }
 
   for (const change of set.changes ?? []) {
-    if (SKIPPED_LINEUP_KINDS.has(change.kind)) {
+    if (LINEUP_CHANGE_KINDS.has(change.kind)) {
+      if (change.lineupVersion === 1) {
+        if (!knownRallies.has(change.rallyId)) {
+          conflicts.push(`Change ${change.id} names unknown rally ${change.rallyId}.`)
+          continue
+        }
+        const list = changesByRally.get(change.rallyId) ?? []
+        list.push(change)
+        changesByRally.set(change.rallyId, list)
+      }
       continue
     }
     if (!knownRallies.has(change.rallyId)) {
@@ -166,6 +243,8 @@ export function scoreSet(set: MatchSet): ScoreState {
       awayRotation = next.awayRotation
       server = next.server
       near = next.near
+      const lineupConflict = applyLineupChange(change, homeLineup, awayLineup, liberoReplacements, activeLibero, substitutionReplacements)
+      if (lineupConflict) conflicts.push(lineupConflict)
       if (next.conflict) {
         conflicts.push(next.conflict)
       }

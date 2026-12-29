@@ -155,6 +155,10 @@ export default function App() {
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>('all')
   const [selectedRallyIds, setSelectedRallyIds] = useState<string[]>([])
   const [batchSkipped, setBatchSkipped] = useState<SkipReason[]>([])
+  const [lineupTeam, setLineupTeam] = useState<Side>('home')
+  const [lineupKind, setLineupKind] = useState<'substitution' | 'libero' | 'return'>('substitution')
+  const [lineupSlot, setLineupSlot] = useState(1)
+  const [lineupPlayer, setLineupPlayer] = useState('')
   const [session, setSession] = useState<Session>(LOCAL_SESSION)
   const [clubs, setClubs] = useState<ClubSummary[]>([])
   const [members, setMembers] = useState<Member[]>([])
@@ -1198,6 +1202,48 @@ export default function App() {
                 </label>
                 <div className="stack">
                   <strong>Before this rally</strong>
+                  <div className="stack" aria-label="Lineup changes before this rally">
+                    <strong>Lineup change</strong>
+                    <div className="grid-2">
+                      <label className="field">Lineup team
+                        <select aria-label="Lineup team" value={lineupTeam} onChange={(event) => { setLineupTeam(event.target.value as Side); setLineupPlayer('') }}>
+                          <option value="home">{project.home.name}</option><option value="away">{project.away.name}</option>
+                        </select>
+                      </label>
+                      <label className="field">Change
+                        <select aria-label="Lineup change type" value={lineupKind} onChange={(event) => { setLineupKind(event.target.value as typeof lineupKind); setLineupPlayer('') }}>
+                          <option value="substitution">Substitute</option><option value="libero">Libero replace</option><option value="return">Return</option>
+                        </select>
+                      </label>
+                      <label className="field">Serving slot
+                        <select aria-label="Lineup slot" value={lineupSlot} onChange={(event) => { setLineupSlot(Number(event.target.value)); setLineupPlayer('') }}>
+                          {Array.from({ length: 6 }, (_, index) => <option key={index + 1} value={index + 1}>Slot {index + 1}</option>)}
+                        </select>
+                      </label>
+                      <label className="field">Lineup player
+                        <select aria-label="Lineup player" value={lineupPlayer} onChange={(event) => setLineupPlayer(event.target.value)}>
+                          <option value="">Choose player</option>
+                          {teamOf(project, lineupTeam).players.map((player) => {
+                            const active = (lineupTeam === 'home' ? currentRow?.homeLineup : currentRow?.awayLineup) ?? (lineupTeam === 'home' ? currentSet.homeLineup : currentSet.awayLineup)
+                            const occupiedElsewhere = active.includes(player.id) && active[lineupSlot - 1] !== player.id
+                            const noOp = active[lineupSlot - 1] === player.id && lineupKind !== 'return'
+                            const invalidReturn = lineupKind === 'return' && active[lineupSlot - 1] !== player.id
+                            return <option key={player.id} value={player.id} disabled={occupiedElsewhere || noOp || invalidReturn}>#{player.number} {player.name}</option>
+                          })}
+                        </select>
+                      </label>
+                    </div>
+                    <button disabled={!canEdit || !lineupPlayer || !currentRally} onClick={() => {
+                      if (!currentRally || !lineupPlayer) return
+                      mutateSet(addSetChange(currentSet, { id: newId(), rallyId: currentRally.id, kind: lineupKind, team: lineupTeam, slot: lineupSlot, playerId: lineupPlayer, lineupVersion: 1, reason: lineupKind }))
+                    }}>Add lineup change</button>
+                    {(currentSet.changes ?? []).filter((change) => change.rallyId === currentRally.id && ['substitution', 'libero', 'return'].includes(change.kind)).map((change) => (
+                      <div className="row" key={change.id}>
+                        <span>{change.kind === 'substitution' ? 'Substitute' : change.kind === 'libero' ? 'Libero replace' : 'Return'} · {change.team ?? 'unknown'} slot {change.slot ?? '?'} · {playerLabel(project, change.team ?? 'home', change.playerId ?? null)}{change.lineupVersion !== 1 ? ' · legacy, inactive' : ''}</span>
+                        {change.lineupVersion === 1 ? <button aria-label={`Remove lineup change ${change.id}`} disabled={!canEdit} onClick={() => mutateSet({ ...currentSet, complete: false, changes: (currentSet.changes ?? []).filter((item) => item.id !== change.id) })}>Remove</button> : null}
+                      </div>
+                    ))}
+                  </div>
                   <div className="row">
                     <button onClick={() => mutateSet(addSetChange(currentSet, { id: newId(), rallyId: currentRally.id, kind: 'switch', reason: 'side change' }))} disabled={!canEdit}>Switch sides</button>
                     <button onClick={() => mutateSet(addSetChange(currentSet, { id: newId(), rallyId: currentRally.id, kind: 'checkpoint', homeScore: currentRow?.homeScore ?? 0, awayScore: currentRow?.awayScore ?? 0, reason: 'scorebook' }))} disabled={!canEdit}>Add checkpoint</button>

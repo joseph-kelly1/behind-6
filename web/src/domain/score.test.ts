@@ -98,6 +98,60 @@ describe('score and rotation', () => {
     expect(scored.homeScore).toBe(1)
   })
 
+  it('applies opted-in dated lineup changes before the named rally without rotating', () => {
+    const set = tinySet(['home', 'away'])
+    set.changes = [
+      { id: 'sub-1', rallyId: 'r2', kind: 'substitution', team: 'home', slot: 1, playerId: 'h7', lineupVersion: 1 },
+      { id: 'lib-1', rallyId: 'r2', kind: 'libero', team: 'away', slot: 5, playerId: 'a7', lineupVersion: 1 },
+      { id: 'return-1', rallyId: 'r2', kind: 'return', team: 'home', slot: 1, playerId: 'h7', lineupVersion: 1 },
+    ]
+    const scored = scoreSet(set)
+    expect(scored.rows[0]?.homeLineup[0]).toBe(set.homeLineup[0])
+    expect(scored.rows[1]?.homeLineup[0]).toBe(set.homeLineup[0])
+    expect(scored.rows[1]?.awayLineup[4]).toBe('a7')
+    expect(scored.rows[1]?.homeRotation).toBe(1)
+    expect(set.homeLineup[0]).not.toBe('h7')
+    expect(scored.rows[0]?.homeLineup[0]).toBe(set.homeLineup[0])
+  })
+
+  it('returns a libero to the displaced player and rejects mismatched or simultaneous liberos', () => {
+    const set = tinySet(['home', 'home'])
+    set.changes = [
+      { id: 'lib-1', rallyId: 'r1', kind: 'libero', team: 'home', slot: 5, playerId: 'h7', lineupVersion: 1 },
+      { id: 'return-1', rallyId: 'r2', kind: 'return', team: 'home', slot: 5, playerId: 'h7', lineupVersion: 1 },
+    ]
+    const scored = scoreSet(set)
+    expect(scored.rows[0]?.homeLineup[4]).toBe('h7')
+    expect(scored.rows[1]?.homeLineup[4]).toBe(set.homeLineup[4])
+    expect(scored.conflicts).toEqual([])
+    set.changes = [
+      { id: 'lib-1', rallyId: 'r1', kind: 'libero', team: 'home', slot: 5, playerId: 'h7', lineupVersion: 1 },
+      { id: 'lib-2', rallyId: 'r2', kind: 'libero', team: 'home', slot: 6, playerId: 'h8', lineupVersion: 1 },
+    ]
+    expect(scoreSet(set).conflicts.join(' ')).toMatch(/two liberos/)
+  })
+
+  it('lets a libero replace a substitute, then returns to the substitute and starter', () => {
+    const set = tinySet(['home', 'home', 'home', 'home'])
+    set.changes = [
+      { id: 'sub-1', rallyId: 'r1', kind: 'substitution', team: 'home', slot: 1, playerId: 'h7', lineupVersion: 1 },
+      { id: 'lib-1', rallyId: 'r2', kind: 'libero', team: 'home', slot: 1, playerId: 'h8', lineupVersion: 1 },
+      { id: 'return-lib', rallyId: 'r3', kind: 'return', team: 'home', slot: 1, playerId: 'h8', lineupVersion: 1 },
+      { id: 'return-sub', rallyId: 'r4', kind: 'return', team: 'home', slot: 1, playerId: 'h7', lineupVersion: 1 },
+    ]
+    const scored = scoreSet(set)
+    expect(scored.rows.map((row) => row.homeLineup[0])).toEqual(['h7', 'h8', 'h7', set.homeLineup[0]])
+    expect(scored.conflicts).toEqual([])
+  })
+
+  it('flags a duplicate active player and leaves the lineup intact', () => {
+    const set = tinySet(['home'])
+    set.changes = [{ id: 'bad', rallyId: 'r1', kind: 'substitution', team: 'home', slot: 2, playerId: set.homeLineup[0], lineupVersion: 1 }]
+    const scored = scoreSet(set)
+    expect(scored.rows[0]?.homeLineup).toEqual(set.homeLineup)
+    expect(scored.conflicts.join(' ')).toMatch(/two slots/)
+  })
+
   it('toggles near on a switch and flags a checkpoint mismatch', () => {
     const set = tinySet(['home', 'home'])
     set.changes = [

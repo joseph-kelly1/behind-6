@@ -37,6 +37,36 @@ describe('Behind 6 app', () => {
     expect(within(screen.getByRole('navigation', { name: 'Main views' })).getByRole('button', { name: 'Review' })).toBeInTheDocument()
   })
 
+  it('applies a dated substitution, return, and libero replacement to the active six', async () => {
+    localStorage.clear()
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('offline'))))
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Behind 6' })
+    await user.click(screen.getByRole('button', { name: /Rally 1 ·/ }))
+    const sample = cloneSample()
+    const homeSixth = sample.home.players[6]!
+    const first = sample.home.players.find((player) => player.id === sample.sets[0]!.homeLineup[0])!
+    await user.selectOptions(screen.getByLabelText('Lineup team'), 'home')
+    await user.selectOptions(screen.getByLabelText('Lineup change type'), 'substitution')
+    await user.selectOptions(screen.getByLabelText('Lineup slot'), '1')
+    await user.selectOptions(screen.getByLabelText('Lineup player'), homeSixth.id)
+    await user.click(screen.getByRole('button', { name: 'Add lineup change' }))
+    expect(screen.getByText(`1. #${homeSixth.number} ${homeSixth.name}`)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Rally 2 ·/ }))
+    await user.selectOptions(screen.getByLabelText('Lineup change type'), 'return')
+    await user.selectOptions(screen.getByLabelText('Lineup player'), homeSixth.id)
+    await user.click(screen.getByRole('button', { name: 'Add lineup change' }))
+    expect(screen.getByText(`1. #${first.number} ${first.name}`)).toBeInTheDocument()
+
+    await user.selectOptions(screen.getByLabelText('Lineup change type'), 'libero')
+    await user.selectOptions(screen.getByLabelText('Lineup slot'), '5')
+    await user.selectOptions(screen.getByLabelText('Lineup player'), homeSixth.id)
+    await user.click(screen.getByRole('button', { name: 'Add lineup change' }))
+    expect(screen.getByText(`5. #${homeSixth.number} ${homeSixth.name}`)).toBeInTheDocument()
+  })
+
   it('opens the chosen rally after leaving the court view and remounting video', async () => {
     const project = sampleWithVideo()
     vi.stubGlobal(

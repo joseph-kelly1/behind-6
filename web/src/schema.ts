@@ -71,6 +71,7 @@ export const LineupChangeSchema = z.looseObject({
   team: SideSchema.nullish(),
   slot: z.number().nullish(),
   playerId: z.string().nullish(),
+  lineupVersion: z.literal(1).nullish(),
   delta: z.number().nullish(),
   homeScore: z.number().nullish(),
   awayScore: z.number().nullish(),
