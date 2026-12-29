@@ -1,8 +1,12 @@
 """Export candidate rally clips and image-space ball detections from a local video."""
 import argparse
 import csv
+import os
 from itertools import islice
 from pathlib import Path
+
+# ONNX Runtime reports usage to Microsoft unless this is set before it loads.
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 
 import cv2
 import numpy as np
