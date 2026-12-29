@@ -196,6 +196,8 @@ def _contact(contact: object, seen: set[str]) -> None:
             continue
         if not isinstance(point, dict) or not isinstance(point.get("x"), (int, float)) or not isinstance(point.get("y"), (int, float)):
             raise ValueError(f"Contact {key} must be a point or null")
+        if "estimated" in point and not isinstance(point["estimated"], bool):
+            raise ValueError(f"Contact {key} estimated must be a boolean")
     next_id = contact.get("nextId")
     if next_id is not None and not isinstance(next_id, str):
         raise ValueError("Contact nextId must be a string or null")
