@@ -191,7 +191,7 @@ class ProviderDB:
                 if cap < estimate_cents or spent + reserved + estimate_cents > cap:
                     conn.execute("ROLLBACK")
                     raise ValueError("Budget limit reached")
-            pending_receipt = json.dumps({"mode": "external-pending"}) if external else None
+            pending_receipt = json.dumps({"provider": "openai-responses", "model": EXTERNAL_MODEL, "mode": "external-pending"}) if external else None
             conn.execute("INSERT INTO requests(id,member_id,tool,set_id,state,reserved_cents,actual_cents,created_at,receipt,data_types) VALUES(?,?,?,?,?,?,NULL,?,?,?)", (request_id, member_id, tool, set_id, "reserved", estimate_cents, created, pending_receipt, json.dumps(sorted(data_types))))
             for kind, scope, _ in scopes:
                 conn.execute("INSERT INTO budget_usage VALUES(?,?,?,?,NULL,'reserved')", (request_id, kind, scope, estimate_cents))
@@ -210,6 +210,16 @@ class ProviderDB:
             permitted = permitted and (not external or (tool == "summary" and config.get("externalSummaryEnabled") and grant[2]))
             request_receipt = json.loads(request[2]) if request is not None and request[2] else None
             permitted = permitted and request is not None and ((isinstance(request_receipt, dict) and request_receipt.get("mode") == "external-pending") == external)
+            limits = {"match": config["matchBudgetCents"], "tournament": config["tournamentBudgetCents"], "month": config["monthlyBudgetCents"]}
+            usage_rows = conn.execute("SELECT scope_kind, scope_id FROM budget_usage WHERE request_id=? AND state='reserved'", (request_id,)).fetchall()
+            for scope_kind, scope_id in usage_rows:
+                reserved_cents, spent_cents = conn.execute(
+                    "SELECT COALESCE(SUM(CASE WHEN state IN ('reserved','in_flight','unresolved') THEN reserved_cents ELSE 0 END),0), "
+                    "COALESCE(SUM(CASE WHEN state='complete' THEN actual_cents ELSE 0 END),0) FROM budget_usage WHERE scope_kind=? AND scope_id=?",
+                    (scope_kind, scope_id),
+                ).fetchone()
+                if spent_cents + reserved_cents > limits[scope_kind]:
+                    permitted = False
             permitted = permitted and request is not None and request[1] == "reserved" and data_types <= set(json.loads(request[0]))
             if not permitted:
                 if request is not None and request[1] == "reserved":

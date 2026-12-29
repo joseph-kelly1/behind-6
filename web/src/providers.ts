@@ -11,7 +11,10 @@ export type ProviderSettings = {
   tournamentBudgetCents: number
   monthlyBudgetCents: number
   provider: 'simulated'
-  secretConfigured: false
+  externalProvider: 'openai-responses'
+  externalModel: string
+  externalEstimateCents: number | null
+  externalSummaryEnabled: boolean
 }
 
 export type ProviderGrant = {
@@ -19,6 +22,7 @@ export type ProviderGrant = {
   tool: ProviderTool
   dataTypes: ProviderDataType[]
   maxCents: number
+  externalSummary: boolean
 }
 
 export type ProviderReceipt = {
@@ -30,7 +34,7 @@ export type ProviderReceipt = {
   reservedCents: number
   actualCents: number | null
   createdAt: string
-  receipt: { provider: string; estimatedCents: number; actualCents: number; dataTypes: string[] } | null
+  receipt: { provider: string; model?: string | null; estimatedCents: number; actualCents?: number | null; dataTypes: string[] } | null
 }
 
 export type ProviderSettingsResponse = {
@@ -41,7 +45,8 @@ export type ProviderSettingsResponse = {
 
 export type ProviderCheckResponse = {
   requestId: string
-  provider: 'simulated'
+  provider: string
+  model: string | null
   result: string
   details: Record<string, unknown>
   receipt: { provider: string; estimatedCents: number; actualCents: number; dataTypes: string[] }
@@ -56,7 +61,10 @@ export const DEFAULT_PROVIDER_SETTINGS: ProviderSettings = {
   tournamentBudgetCents: 0,
   monthlyBudgetCents: 0,
   provider: 'simulated',
-  secretConfigured: false,
+  externalProvider: 'openai-responses',
+  externalModel: 'gpt-6-luna',
+  externalEstimateCents: null,
+  externalSummaryEnabled: false,
 }
 
 export async function getProviderSettings(): Promise<ProviderSettingsResponse> {
@@ -74,6 +82,7 @@ export async function saveProviderSettings(settings: ProviderSettings): Promise<
       matchBudgetCents: settings.matchBudgetCents,
       tournamentBudgetCents: settings.tournamentBudgetCents,
       monthlyBudgetCents: settings.monthlyBudgetCents,
+      externalSummaryEnabled: settings.externalSummaryEnabled,
     }),
   }) as { settings: ProviderSettings }
   return result.settings
@@ -92,7 +101,7 @@ export async function revokeProviderGrant(memberId: string, tool: ProviderTool):
   await request(`/api/providers/grants/${encodeURIComponent(memberId)}/${encodeURIComponent(tool)}`, { method: 'DELETE' })
 }
 
-export async function runProviderCheck(input: { tool: ProviderTool; setId: string; rallyId?: string }): Promise<ProviderCheckResponse> {
+export async function runProviderCheck(input: { tool: ProviderTool; setId: string; rallyId?: string; provider?: 'simulated' | 'openai'; confirmedModel?: string; confirmedMaxCents?: number }): Promise<ProviderCheckResponse> {
   return await request('/api/providers/check', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

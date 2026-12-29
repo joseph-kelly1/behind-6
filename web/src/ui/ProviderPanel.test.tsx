@@ -24,7 +24,10 @@ const disabled = {
   tournamentBudgetCents: 0,
   monthlyBudgetCents: 0,
   provider: 'simulated',
-  secretConfigured: false,
+  externalProvider: 'openai-responses',
+  externalModel: 'gpt-6-luna',
+  externalEstimateCents: 1,
+  externalSummaryEnabled: false,
 }
 const enabled = {
   ...disabled,
@@ -58,14 +61,14 @@ describe('ProviderPanel', () => {
     const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
       if (path === '/api/providers/settings' && init?.method === 'PUT') {
         settings = JSON.parse(String(init.body))
-        return json({ settings: { ...settings, provider: 'simulated', secretConfigured: false } })
+        return json({ settings: { ...settings, provider: 'simulated', externalProvider: 'openai-responses', externalModel: 'gpt-6-luna', externalEstimateCents: 1 } })
       }
       if (path === '/api/providers/grants' && init?.method === 'PUT') {
         const grant = JSON.parse(String(init.body))
         grants = [grant]
         return json({ grant })
       }
-      if (path === '/api/providers/settings') return json(settingsBody({ ...settings, provider: 'simulated', secretConfigured: false }, grants))
+      if (path === '/api/providers/settings') return json(settingsBody({ ...settings, provider: 'simulated', externalProvider: 'openai-responses', externalModel: 'gpt-6-luna', externalEstimateCents: 1 }, grants))
       return json({}, 404)
     })
     vi.stubGlobal('fetch', fetcher)
@@ -89,11 +92,11 @@ describe('ProviderPanel', () => {
   })
 
   it('runs only a granted tool and displays its receipt', async () => {
-    const grant = { memberId: 'coach-1', tool: 'summary', dataTypes: ['aggregate_stats'], maxCents: 50 }
+    const grant = { memberId: 'coach-1', tool: 'summary', dataTypes: ['aggregate_stats'], maxCents: 50, externalSummary: false }
     const fetcher = vi.fn(async (path: string) => {
       if (path === '/api/providers/settings') return json(settingsBody(enabled, [grant]))
       if (path === '/api/providers/check') return json({
-        requestId: 'request-1', provider: 'simulated', result: 'Reviewed 10 rallies and 30 contacts.',
+        requestId: 'request-1', provider: 'simulated', model: null, result: 'Reviewed 10 rallies and 30 contacts.',
         details: {}, reservedCents: 30,
         receipt: { provider: 'simulated', estimatedCents: 30, actualCents: 12, dataTypes: ['aggregate_stats'] },
       })

@@ -63,11 +63,13 @@ export function ProviderPanel({ session, project, members, dirty }: ProviderPane
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const [selectedTool, setSelectedTool] = useState<ProviderTool>('summary')
+  const [selectedProvider, setSelectedProvider] = useState<'simulated' | 'openai'>('simulated')
   const [selectedSet, setSelectedSet] = useState(project.sets[0]?.id ?? '')
   const [grantMember, setGrantMember] = useState(coaches[0]?.id ?? '')
   const [grantTool, setGrantTool] = useState<ProviderTool>('summary')
   const [grantData, setGrantData] = useState<ProviderDataType[]>(['aggregate_stats'])
   const [grantMax, setGrantMax] = useState(50)
+  const [grantExternalOverride, setGrantExternalOverride] = useState<boolean | null>(null)
   const [lastResult, setLastResult] = useState<ProviderCheckResponse | null>(null)
 
   useEffect(() => {
@@ -85,6 +87,8 @@ export function ProviderPanel({ session, project, members, dirty }: ProviderPane
   }, [])
 
   const effectiveGrantMember = coaches.some((coach) => coach.id === grantMember) ? grantMember : coaches[0]?.id ?? ''
+  const currentGrantExternal = Boolean(response?.grants.find((item) => item.memberId === effectiveGrantMember && item.tool === grantTool)?.externalSummary)
+  const grantExternal = grantExternalOverride ?? currentGrantExternal
 
   const ownGrant = useMemo(
     () => response?.grants.find((grant) => grant.memberId === memberId && grant.tool === selectedTool),
@@ -93,7 +97,8 @@ export function ProviderPanel({ session, project, members, dirty }: ProviderPane
   const sets = project.sets
   const effectiveSetId = sets.some((set) => set.id === selectedSet) ? selectedSet : sets[0]?.id ?? ''
   const canRun = Boolean(
-    response && settings.enabled && settings.tools[selectedTool] && ownGrant && effectiveSetId && !dirty && !loading && !running,
+    response && settings.enabled && settings.tools[selectedTool] && ownGrant && effectiveSetId && !dirty && !loading && !running
+      && (selectedProvider !== 'openai' || (settings.externalSummaryEnabled && selectedTool === 'summary' && ownGrant.externalSummary && response.settings.externalEstimateCents != null && ownGrant.maxCents >= response.settings.externalEstimateCents)),
   )
 
   async function refresh() {
@@ -123,7 +128,7 @@ export function ProviderPanel({ session, project, members, dirty }: ProviderPane
     setError('')
     setStatus('')
     try {
-      await saveProviderGrant({ memberId: effectiveGrantMember, tool: grantTool, dataTypes: grantData, maxCents: grantMax })
+      await saveProviderGrant({ memberId: effectiveGrantMember, tool: grantTool, dataTypes: grantData, maxCents: grantMax, externalSummary: grantTool === 'summary' && grantExternal })
       await refresh()
       setStatus('Coach grant saved.')
     } catch (cause) {
@@ -152,10 +157,14 @@ export function ProviderPanel({ session, project, members, dirty }: ProviderPane
     setStatus('')
     setLastResult(null)
     try {
-      const result = await runProviderCheck({ tool: selectedTool, setId: effectiveSetId })
+      if (selectedProvider === 'openai' && (!response?.settings.externalModel || response.settings.externalEstimateCents == null || !window.confirm(`Send anonymous rally and contact counts to OpenAI model ${response.settings.externalModel}? Maximum estimated charge: ${money(response.settings.externalEstimateCents)}.`))) return
+      const result = await runProviderCheck({
+        tool: selectedTool, setId: effectiveSetId, provider: selectedProvider,
+        ...(selectedProvider === 'openai' ? { confirmedModel: response?.settings.externalModel, confirmedMaxCents: response?.settings.externalEstimateCents ?? undefined } : {}),
+      })
       setLastResult(result)
       await refresh()
-      setStatus('Simulated check finished. The adapter made no network request.')
+      setStatus(result.provider === 'simulated' ? 'Simulated check finished. The adapter made no network request.' : `External check finished with ${result.model}.`)
     } catch (cause) {
       setError(errorMessage(cause, 'The provider check failed. Check current permissions and budget limits.'))
     } finally {
@@ -176,7 +185,7 @@ export function ProviderPanel({ session, project, members, dirty }: ProviderPane
 
   return <section className="provider-panel stack" aria-labelledby="provider-heading">
     <h2 id="provider-heading">Provider tools</h2>
-    <p className="hint">This adapter runs locally as a simulation. It makes no network requests and sends no names or media.</p>
+    <p className="hint">Checks default to a local simulation. External OpenAI summaries send anonymous rally and contact counts only. They never send names or media.</p>
     {dirty ? <p className="banner" role="status">Save project edits before running a check. Checks use the saved project.</p> : null}
     {loading ? <p role="status">Loading provider settings…</p> : null}
     {error ? <p className="banner error" role="alert">{error}</p> : null}
@@ -185,6 +194,8 @@ export function ProviderPanel({ session, project, members, dirty }: ProviderPane
       <fieldset className="provider-controls">
         <legend>Team settings</legend>
         <label className="provider-check"><input type="checkbox" aria-label="Enable simulated provider tools" checked={settings.enabled} disabled={!isAdmin || saving} onChange={(event) => setSettings({ ...settings, enabled: event.target.checked })} />Enable simulated provider tools</label>
+        <label className="provider-check"><input type="checkbox" aria-label="Enable external OpenAI summaries" checked={settings.externalSummaryEnabled} disabled={!isAdmin || saving} onChange={(event) => setSettings({ ...settings, externalSummaryEnabled: event.target.checked })} />Enable external OpenAI summaries</label>
+        <p className="hint">External summary model: {response.settings.externalModel}. Maximum estimated charge per check: {money(response.settings.externalEstimateCents)}. An operator must configure a server side key reference for this club.</p>
         <div className="provider-grid">
           <div>
             <h3>Tools</h3>
@@ -218,12 +229,12 @@ export function ProviderPanel({ session, project, members, dirty }: ProviderPane
         <legend>Coach grants</legend>
         <div className="provider-grid">
           <label className="field">Coach
-            <select aria-label="Coach to grant" value={effectiveGrantMember} onChange={(event) => setGrantMember(event.target.value)}>
+            <select aria-label="Coach to grant" value={effectiveGrantMember} onChange={(event) => { setGrantMember(event.target.value); setGrantExternalOverride(null) }}>
               {coaches.map((coach) => <option key={coach.id} value={coach.id}>{coach.name}</option>)}
             </select>
           </label>
           <label className="field">Tool
-            <select aria-label="Granted tool" value={grantTool} onChange={(event) => { const tool = event.target.value as ProviderTool; setGrantTool(tool); setGrantData(TOOL_DATA[tool].slice(0, 1)) }}>
+            <select aria-label="Granted tool" value={grantTool} onChange={(event) => { const tool = event.target.value as ProviderTool; setGrantTool(tool); setGrantData(TOOL_DATA[tool].slice(0, 1)); setGrantExternalOverride(null) }}>
               {(Object.keys(TOOL_LABELS) as ProviderTool[]).map((tool) => <option key={tool} value={tool}>{TOOL_LABELS[tool]}</option>)}
             </select>
           </label>
@@ -235,21 +246,28 @@ export function ProviderPanel({ session, project, members, dirty }: ProviderPane
             <input type="checkbox" aria-label={`Grant ${DATA_LABELS[kind]}`} checked={grantData.includes(kind)} onChange={(event) => toggleGrantData(kind, event.target.checked)} />{DATA_LABELS[kind]}
           </label>)}
         </div>
+        {grantTool === 'summary' ? <label className="provider-check"><input type="checkbox" aria-label="Grant external summary access" checked={grantExternal} onChange={(event) => setGrantExternalOverride(event.target.checked)} />Grant external summary access</label> : null}
         <button type="button" disabled={saving || !effectiveGrantMember || grantData.length === 0} onClick={() => void saveGrant()}>{saving ? 'Saving…' : 'Save coach grant'}</button>
         {coaches.length === 0 ? <p>No active coaches can receive a grant.</p> : null}
         <h3>Current grants</h3>
         <div className="provider-table-wrap"><table><thead><tr><th scope="col">Coach</th><th scope="col">Tool</th><th scope="col">Data types</th><th scope="col">Maximum</th><th scope="col">Action</th></tr></thead><tbody>
-          {response.grants.map((grant) => <tr key={`${grant.memberId}-${grant.tool}`}><td>{members.find((member) => member.id === grant.memberId)?.name ?? grant.memberId}</td><td>{TOOL_LABELS[grant.tool]}</td><td>{grant.dataTypes.map((kind) => DATA_LABELS[kind]).join(', ')}</td><td>{money(grant.maxCents)}</td><td><button type="button" onClick={() => void revokeGrant(grant)}>Revoke</button></td></tr>)}
+          {response.grants.map((grant) => <tr key={`${grant.memberId}-${grant.tool}`}><td>{members.find((member) => member.id === grant.memberId)?.name ?? grant.memberId}</td><td>{TOOL_LABELS[grant.tool]}</td><td>{grant.dataTypes.map((kind) => DATA_LABELS[kind]).join(', ')}{grant.externalSummary ? ' · external OpenAI summary' : ''}</td><td>{money(grant.maxCents)}</td><td><button type="button" onClick={() => void revokeGrant(grant)}>Revoke</button></td></tr>)}
           {response.grants.length === 0 ? <tr><td colSpan={5}>No coach grants.</td></tr> : null}
         </tbody></table></div>
       </fieldset> : null}
 
       {session.user?.role === 'coach' ? <fieldset className="provider-controls">
-        <legend>Run a simulated check</legend>
+        <legend>Run a provider check</legend>
         <div className="provider-grid">
           <label className="field">Tool
             <select aria-label="Provider check tool" value={selectedTool} onChange={(event) => setSelectedTool(event.target.value as ProviderTool)}>
               {(Object.keys(TOOL_LABELS) as ProviderTool[]).map((tool) => <option key={tool} value={tool}>{TOOL_LABELS[tool]}</option>)}
+            </select>
+          </label>
+          <label className="field">Provider
+            <select aria-label="Provider" value={selectedProvider} onChange={(event) => setSelectedProvider(event.target.value as 'simulated' | 'openai')}>
+              <option value="simulated">Local simulation</option>
+              <option value="openai" disabled={!settings.externalSummaryEnabled || !ownGrant?.externalSummary || response.settings.externalEstimateCents == null}>OpenAI external summary</option>
             </select>
           </label>
           <label className="field">Set
@@ -259,9 +277,9 @@ export function ProviderPanel({ session, project, members, dirty }: ProviderPane
           </label>
         </div>
         {!ownGrant ? <p className="hint">An administrator must grant your account this tool and its data permissions.</p> : null}
-        <button type="button" className="primary" disabled={!canRun} onClick={() => void runCheck()}>{running ? 'Running simulation…' : 'Run simulated check'}</button>
-        {lastResult ? <p className="provider-result" role="status">{lastResult.result} Reserved {money(lastResult.reservedCents)}. Simulated use {money(lastResult.receipt.actualCents)}.</p> : null}
-      </fieldset> : <p className="hint">Only an explicitly granted coach can run a simulated check.</p>}
+        <button type="button" className="primary" disabled={!canRun || (selectedProvider === 'openai' && selectedTool !== 'summary')} onClick={() => void runCheck()}>{running ? 'Running check…' : selectedProvider === 'openai' ? 'Review and run external check' : 'Run simulated check'}</button>
+        {lastResult ? <p className="provider-result" role="status">{lastResult.result} Provider {lastResult.provider}{lastResult.model ? `, model ${lastResult.model}` : ''}. Reserved {money(lastResult.reservedCents)}. {lastResult.provider === 'simulated' ? `Simulated use ${money(lastResult.receipt.actualCents)}.` : `Charged ${money(lastResult.receipt.actualCents)}.`}</p> : null}
+      </fieldset> : <p className="hint">Only an explicitly granted coach can run provider checks.</p>}
 
       <h3>Usage receipts</h3>
       <div className="provider-table-wrap"><table><thead><tr><th scope="col">Time</th><th scope="col">Tool</th><th scope="col">Set</th><th scope="col">State</th><th scope="col">Reserved</th><th scope="col">Charge</th><th scope="col">Provider</th></tr></thead><tbody>

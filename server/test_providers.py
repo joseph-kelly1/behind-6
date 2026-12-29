@@ -286,5 +286,20 @@ def test_external_uncertain_response_holds_reservation(tmp_path):
     assert db.receipts()[0]["reservedCents"] == 1
 
 
+def test_external_dispatch_rechecks_reduced_budget_before_network(tmp_path):
+    db = configured_db(tmp_path / "club", budget=50)
+    settings = db.settings()
+    settings["externalSummaryEnabled"] = True
+    db.write_settings(settings)
+    db.grant("coach-1", "summary", ["aggregate_stats"], 50, external_summary=True)
+    db.reserve("external-pending", "coach-1", "summary", "set-1", 1, {"aggregate_stats"}, estimate_cents=1, external=True)
+    settings["matchBudgetCents"] = 0
+    db.write_settings(settings)
+    assert not db.dispatch("external-pending", "coach-1", "summary", {"aggregate_stats"}, external=True)
+    receipt = db.request("external-pending")
+    assert receipt["state"] == "cancelled"
+    assert receipt["reservedCents"] == 0
+
+
 def test_external_estimate_rounds_up_cache_write_and_output_prices():
     assert _external_estimate({"model": EXTERNAL_MODEL}) == 1
