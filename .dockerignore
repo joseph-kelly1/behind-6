@@ -1,0 +1,28 @@
+# Club data, local settings and build output stay out of the image.
+data
+**/data
+.git
+**/.git
+.venv
+**/.venv
+**/node_modules
+web/dist
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+.env
+**/.env
+**/.env.*
+# Film files. The app makes its sample film at run time.
+**/*.mp4
+**/*.MP4
+**/*.mov
+**/*.MOV
+**/*.avi
+**/*.AVI
+**/*.mkv
+**/*.MKV
+**/*.webm
+**/*.WEBM
+**/*.m4v
+**/*.M4V
