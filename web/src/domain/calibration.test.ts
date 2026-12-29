@@ -5,6 +5,7 @@ import type { MatchSet, Point } from '../schema.ts'
 import { ProjectSchema } from '../schema.ts'
 import {
   activeCalibration,
+  confirmEarlierFilm,
   cornersProblem,
   courtClickPatch,
   courtPoint,
@@ -20,7 +21,7 @@ import {
   type Pixel,
 } from './calibration.ts'
 import { APP_CORNERS, rotatePoint, toDisplayPoint } from './court.ts'
-import { updateContact } from './project.ts'
+import { relinkVideo, updateContact } from './project.ts'
 
 const size = { width: 960, height: 540 }
 const sample: Pixel[] = [[50, 475], [910, 475], [700, 130], [260, 130]]
@@ -157,5 +158,37 @@ describe('saved calibrations', () => {
 
     project.sets[0]!.calibrations![0]!.corners = [[0, 0], [1, 1], [2, 2], [3, 0]]
     expect(ProjectSchema.safeParse(project).success).toBe(false)
+  })
+})
+
+describe('relinking a set to other film', () => {
+  const placed = () => place(firstSet(), 0, 2)
+
+  it('keeps the calibrations but does not use them for the new film', () => {
+    const relinked = relinkVideo(placed(), 'other-film', 60, 30)
+    expect(relinked.calibrations).toHaveLength(1)
+    expect(activeCalibration(relinked, 2)).toBeNull()
+    expect(relinked.rallies[0]!.contacts[0]!.originSource?.review).toBe('needsReview')
+    expect(ProjectSchema.shape.sets.element.safeParse(relinked).success).toBe(true)
+  })
+
+  it('confirms them in one step on the same film', () => {
+    const back = confirmEarlierFilm(relinkVideo(placed(), 'same-film-again', placed().duration, 30), size)
+    expect(activeCalibration(back, 2)?.version).toBe(1)
+    expect(back.rallies[0]!.contacts[0]!.originSource?.review).toBe('placed')
+  })
+
+  it('leaves one unconfirmed when the picture size or length does not fit', () => {
+    const late = saveCalibration(firstSet(), { start: 50, corners: otherEnd, size })
+    const short = confirmEarlierFilm(relinkVideo(late, 'short', 20, 30), size)
+    expect(activeCalibration(short, 55)?.start).toBe(0)
+    expect(short.calibrations?.map((item) => item.earlierFilm ?? false)).toEqual([false, true])
+    const small = confirmEarlierFilm(relinkVideo(late, 'small', 60, 30), { width: 640, height: 360 })
+    expect(activeCalibration(small, 55)).toBeNull()
+  })
+
+  it('does not mark anything when the film stays the same', () => {
+    const set = { ...placed(), videoId: 'film-a' }
+    expect(activeCalibration(relinkVideo(set, 'film-a', 60, 30), 2)).not.toBeNull()
   })
 })

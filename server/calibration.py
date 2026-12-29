@@ -56,8 +56,12 @@ def validate_calibrations(set_obj: dict) -> None:
         if cal_id in seen:
             raise ValueError("Duplicate calibration id")
         seen.add(cal_id)
+        earlier = item.get("earlierFilm")
+        if earlier is not None and not isinstance(earlier, bool):
+            raise ValueError("Calibration earlierFilm must be true or false")
         start = item.get("start")
-        if not _number(start) or start < 0 or (duration > 0 and start > duration):
+        # A map made for earlier film is not in use, so a shorter new film must not block the save.
+        if not _number(start) or start < 0 or (not earlier and duration > 0 and start > duration):
             raise ValueError("Calibration start time must be inside the film")
         _corners(item.get("corners"))
         for key in ("width", "height"):

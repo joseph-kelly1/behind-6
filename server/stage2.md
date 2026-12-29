@@ -156,13 +156,16 @@ A set can carry `calibrations?: Calibration[]`. Each one applies from `start` se
   height: number,
   version: number,
   checks?: [{ pixel: [x, y], court: {x, y}, name?: string }],
-  error?: { pixels: number, metres: number } | null
+  error?: { pixels: number, metres: number } | null,
+  earlierFilm?: boolean
 }
 ```
 
 Corners are source film pixels in near left, near right, far right, far left order. They map to (0, 0), (9, 0), (9, 18) and (0, 18). `width` and `height` are the film's picture size. `error` is the average over the check points and is null without them. `version` rises when the corners or picture size change.
 
 The server rejects repeated corners, three corners in a line, corners out of order, numbers that are not finite, duplicate calibration ids in a set and a start time outside the film.
+
+Relinking a set to other film keeps its calibrations and sets `earlierFilm: true` on them. The app does not use a marked calibration for the court lines or for placing points, and saved video points read `needsReview`. The reviewer confirms them all with one button, which suits a relink of the same film, or removes them. A calibration stays marked when the new picture size differs or it starts after the new film ends. The server accepts any start time on a marked calibration, so a shorter film never blocks a save.
 
 A contact can carry `originSource`, `endSource` and `ballSource`:
 

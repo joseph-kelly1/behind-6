@@ -108,7 +108,7 @@ export function alignmentError(calibration: Pick<Calibration, 'corners' | 'check
 export function activeCalibration(set: MatchSet, time: number): Calibration | null {
   let active: Calibration | null = null
   for (const item of set.calibrations ?? []) {
-    if (item.start <= time + 1e-6 && (!active || item.start >= active.start)) active = item
+    if (!item.earlierFilm && item.start <= time + 1e-6 && (!active || item.start >= active.start)) active = item
   }
   return active
 }
@@ -177,6 +177,30 @@ export function saveCalibration(
 
 export function removeCalibration(set: MatchSet, id: string): MatchSet {
   return syncReview({ ...set, calibrations: (set.calibrations ?? []).filter((item) => item.id !== id) })
+}
+
+/** Keeps the maps after a relink, but stops using them until a reviewer confirms or removes them. */
+export function markEarlierFilm(set: MatchSet): MatchSet {
+  if (!set.calibrations?.length) return set
+  return syncReview({ ...set, calibrations: set.calibrations.map((item) => ({ ...item, earlierFilm: true })) })
+}
+
+/**
+ * Puts the earlier maps back into use. One stays unconfirmed if the picture size differs, if it starts
+ * after the film ends, or if a map made for this film already starts at the same time.
+ */
+export function confirmEarlierFilm(set: MatchSet, size: Size): MatchSet {
+  const all = set.calibrations ?? []
+  const calibrations = all.map((item) =>
+    item.earlierFilm &&
+    item.width === size.width &&
+    item.height === size.height &&
+    (set.duration <= 0 || item.start <= set.duration) &&
+    !all.some((other) => !other.earlierFilm && Math.abs(other.start - item.start) < 0.001)
+      ? { ...item, earlierFilm: false }
+      : item,
+  )
+  return syncReview({ ...set, calibrations })
 }
 
 /** The point types a reviewer may choose. The first is the default. */
