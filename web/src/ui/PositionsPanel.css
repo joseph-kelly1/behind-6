@@ -1,0 +1,163 @@
+.positions-panel {
+  width: min(100%, 960px);
+  min-width: 0;
+  margin-inline: auto;
+  padding: clamp(12px, 2vw, 20px);
+  overflow-wrap: anywhere;
+}
+
+.positions-panel > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.positions-panel h2,
+.positions-panel h3,
+.positions-panel p {
+  margin: 2px 0;
+}
+
+.positions-panel .row {
+  flex-wrap: wrap;
+}
+
+.positions-panel select {
+  max-width: 100%;
+}
+
+.positions-views {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+.positions-film {
+  position: relative;
+}
+
+.positions-film video {
+  display: block;
+  width: 100%;
+  background: #000;
+}
+
+.positions-film svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.positions-film rect {
+  fill: none;
+  stroke: #fff;
+}
+
+.positions-film text {
+  fill: #fff;
+  stroke: #000;
+  stroke-width: 0.2em;
+  paint-order: stroke;
+  text-anchor: middle;
+  font-weight: 600;
+}
+
+.positions-court {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.positions-court.placing {
+  cursor: crosshair;
+  border: 2px dashed var(--accent);
+}
+
+.positions-court .floor {
+  fill: var(--muted);
+}
+
+.positions-court .floor,
+.positions-court line {
+  stroke: var(--muted-foreground);
+  stroke-width: 0.06;
+}
+
+.positions-court line.net {
+  stroke: var(--foreground);
+  stroke-width: 0.16;
+}
+
+.positions-court text {
+  fill: var(--foreground);
+  font-size: 0.5px;
+}
+
+.positions-court .dot text {
+  text-anchor: middle;
+  stroke: var(--panel);
+  stroke-width: 0.12;
+  paint-order: stroke;
+}
+
+.positions-court .dot circle {
+  fill: var(--foreground);
+  stroke: var(--foreground);
+  stroke-width: 0.1;
+}
+
+.positions-court .dot text.position {
+  fill: var(--panel);
+  stroke: none;
+  font-weight: 700;
+}
+
+.positions-court .dot.usual circle,
+.positions-court .dot.last circle {
+  fill: var(--panel);
+  stroke-dasharray: 0.25 0.15;
+}
+
+.positions-court .dot.usual text.position,
+.positions-court .dot.last text.position {
+  fill: var(--foreground);
+}
+
+.positions-court .dot text.dot-note {
+  font-size: 0.42px;
+}
+
+.positions-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.positions-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.positions-list .check {
+  border: 2px solid var(--danger);
+  border-radius: 6px;
+  padding: 0 6px;
+  font-weight: 600;
+}
+
+.positions-place {
+  flex-basis: 100%;
+  align-items: end;
+}
