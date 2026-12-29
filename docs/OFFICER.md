@@ -48,6 +48,14 @@ For example, in the sample, substitute Casey Nguyen for Maya Chen in Harbor's fi
 
 Older lineup records marked inactive do not change the six on court. Check them against the scorebook before entering a replacement. Correct any conflicts in rally order. For local video analysis, [split the recording at lineup changes](OBSERVATIONS.md) and give each clip its first rally ID.
 
+## Set the competition rules
+
+Open **Team**. Under **Competition rules**, choose **Use NCAA women's indoor rules** or **Use FIVB indoor rules**, or type your league's values. Leave a field empty or on **Not set** to skip that check.
+
+The app warns about too many substitutions, a player who returns for the wrong player, a libero in the front row or due to serve, and a set that ended before the winning score or continued after it. The warnings show under **Competition rules** and under **Complete set after score check**. They do not change the score or the stats, and you can still complete the set.
+
+The presets do not check every rule. [The contract](../server/stage2.md#competition-rules) lists the values and what stays unchecked.
+
 ## Build and keep reels
 
 In Report, set the named filter, then go to "Export library". Choose a clip mode. "Full rally" cuts each matching rally. "Each contact" cuts a short window around each matching contact. Set the seconds before and after, from 0 to 10, and choose "Queue reel". The server renders one reel at a time while you keep working. You can cancel a waiting or running reel and retry a failed one. If the server stops during a render, it starts that reel again when it next runs.
@@ -153,4 +161,4 @@ Turn ball detection and rally suggestions off on the policy page, or leave them 
 
 ## Limits
 
-The club pilot runs on one computer. Check substitutions against the competition's rules. Tracking leaves match totals unchanged. Jersey readings are provisional. The [provider simulation](PROVIDERS.md) runs locally. An optional external summary sends rally and contact counts to OpenAI after a coach confirms the request. It sends no film or player names.
+The club pilot runs on one computer. Rules warnings cover only the rules listed in [Set the competition rules](#set-the-competition-rules), so check substitutions against the competition's rule book. Tracking leaves match totals unchanged. Jersey readings are provisional. The [provider simulation](PROVIDERS.md) runs locally. An optional external summary sends rally and contact counts to OpenAI after a coach confirms the request. It sends no film or player names.

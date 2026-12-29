@@ -25,7 +25,7 @@ Filters combine: tournament, opponent, date range, player and set status. The co
 - A blank opponent name shows as unknown.
 - The player filter narrows the player table, the match by match table, the court map and the CSV player rows. Team measures still cover every selected match.
 
-Each rate divides the summed numerator by the summed denominator across matches. It is never an average of match or player rates. An empty denominator shows as "Not available". The counts come from the same counters as the [match statistics](../scoring/match_stats.md). The team's reviewed dig rate is successful digs on assigned opportunities divided by those opportunities. A player's reviewed dig rate is all their successful digs divided by their assigned opportunities, as in the match report, so it can exceed 1 when digs were not marked as opportunities.
+Each rate divides the summed numerator by the summed denominator across matches. It is never an average of match or player rates. An empty denominator shows as "Not available". The counts come from the same counters as the [match statistics](../scoring/match_stats.md). The reviewed dig rate is successful digs on assigned opportunities divided by those opportunities, for a team and for a player. Disputed digs stay out. The Digs count still includes every successful dig.
 
 If the selected matches use different rubric versions, the report says so.
 

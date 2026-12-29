@@ -25,6 +25,12 @@ CAUSES = (
     "otherError",
     "unknown",
 )
+ERROR_SKILLS = {
+    "attackError": "attack",
+    "serveError": "serve",
+    "receptionError": "reception",
+    "blockError": "block",
+}
 DIG_SUCCESS = {"dig", "play"}
 DIG_MISS = {"error", "miss"}
 
@@ -310,6 +316,7 @@ def _blank_player(team: str, player_id: str | None) -> dict:
         "controlledDigs": 0,
         "digMisses": 0,
         "digOpportunities": 0,
+        "digOpportunityDigs": 0,
         "digUnknownOpportunities": 0,
         "digDisputed": 0,
         "blockSolos": 0,
@@ -443,7 +450,7 @@ def _score_rally(
     server = state.get("server") or "home"
     receiver = "away" if server == "home" else "home"
     loser = "away" if winner == "home" else "home"
-    cause = _point_cause(rally)
+    cause, fault = terminal_point(rally, loser)
 
     teams[winner]["pointsScored"] += 1
     teams[loser]["pointsConceded"] += 1
@@ -467,10 +474,7 @@ def _score_rally(
     else:
         teams[loser]["concededOtherErrors"] += 1
 
-    contacts = sorted(
-        rally.get("contacts") or [],
-        key=lambda item: (item.get("time") or 0, item.get("id") or ""),
-    )
+    contacts = _in_order(rally)
     _serve_runs(contacts, state, winner, server, players)
     _first_attacks(contacts, receiver, teams[receiver], rally_id)
     team_had_dig = {"home": False, "away": False}
@@ -508,7 +512,7 @@ def _score_rally(
                 team_had_dig[team] = True
         elif skill == "block":
             _count_block(contact, contacts, player, team_row, state, rally_id)
-        if winner != team and (contact.get("outcome") or "").lower() == "error":
+        if contact is fault:
             player["pointsConceded"] += 1
 
     for side in ("home", "away"):
@@ -731,6 +735,8 @@ def _count_dig(contact, player, team_row, rally_id) -> bool:
             row["digDisputed"] += 1
         elif opportunity is True:
             row["digOpportunities"] += 1
+            if success:
+                row["digOpportunityDigs"] += 1
         elif opportunity is not False and not success and not miss:
             row["digUnknownOpportunities"] += 1
         _add_id(row["digRallyIds"], rally_id)
@@ -794,35 +800,72 @@ def _count_block(contact, contacts, player, team_row, state, rally_id) -> None:
     del state
 
 
-def _point_cause(rally: dict) -> str:
-    cause = rally.get("cause")
-    if isinstance(cause, str) and cause in CAUSES:
-        return cause
-    contacts = sorted(
+def _in_order(rally: dict) -> list[dict]:
+    return sorted(
         rally.get("contacts") or [],
         key=lambda item: (item.get("time") or 0, item.get("id") or ""),
     )
+
+
+def terminal_point(rally: dict, loser: str) -> tuple[str, dict | None]:
+    """Return the one point cause and, when a stored error ended the rally, that contact.
+
+    The point is conceded by at most one contact. A stored cause wins. Without
+    one, the last contact decides, and successive faults count only the first.
+    """
+    contacts = _in_order(rally)
+    cause = rally.get("cause")
+    if isinstance(cause, str) and cause in CAUSES:
+        return cause, _fault_for_cause(contacts, loser, cause)
     if not contacts:
-        return "unknown"
-    last = contacts[-1]
-    skill = last.get("skill")
-    outcome = (last.get("outcome") or "").lower()
+        return "unknown", None
+    start = len(contacts)
+    while start and contacts[start - 1].get("team") == loser and _outcome(contacts[start - 1]) == "error":
+        start -= 1
+    if start == len(contacts):
+        return _cause_of(contacts[-1]), None
+    if start:
+        before = contacts[start - 1]
+        earned = _cause_of(before)
+        if before.get("team") != loser and earned in ("kill", "ace", "block"):
+            return earned, None
+    return _cause_of(contacts[start]), contacts[start]
+
+
+def _fault_for_cause(contacts: list[dict], loser: str, cause: str) -> dict | None:
+    if cause not in ERROR_SKILLS and cause != "otherError":
+        return None
+    for contact in reversed(contacts):
+        if contact.get("team") != loser:
+            continue
+        skill = contact.get("skill")
+        if cause == "otherError":
+            if skill not in ERROR_SKILLS.values() and _outcome(contact) == "error":
+                return contact
+        elif skill == ERROR_SKILLS[cause] and (
+            _outcome(contact) == "error"
+            or (skill == "block" and contact.get("blockCredit") == "error")
+            or (skill == "reception" and _grade(contact) == 0)
+        ):
+            return contact
+    return None
+
+
+def _outcome(contact: dict) -> str:
+    return (contact.get("outcome") or "").lower()
+
+
+def _cause_of(contact: dict) -> str:
+    skill = contact.get("skill")
+    outcome = _outcome(contact)
     if skill == "attack" and outcome == "kill":
         return "kill"
     if skill == "serve" and outcome == "ace":
         return "ace"
     if skill == "block" and outcome == "kill":
         return "block"
-    if skill == "attack" and outcome == "error":
-        return "attackError"
-    if skill == "serve" and outcome == "error":
-        return "serveError"
-    if skill == "reception" and outcome == "error":
-        return "receptionError"
-    if skill == "block" and outcome == "error":
-        return "blockError"
     if outcome == "error":
-        return "otherError"
+        return next((cause for cause, name in ERROR_SKILLS.items() if name == skill), "otherError")
     return "unknown"
 
 
@@ -947,8 +990,8 @@ def _finish_skill_rates(row: dict) -> None:
     row["receptionAverageGradeDisplay"] = _display_average(
         row["receptionGradeSum"], row["receptionGraded"]
     )
-    row["digSuccessRate"] = _rate(row["digs"], row["digOpportunities"])
-    row["digSuccessRateDisplay"] = _display_rate(row["digs"], row["digOpportunities"])
+    row["digSuccessRate"] = _rate(row["digOpportunityDigs"], row["digOpportunities"])
+    row["digSuccessRateDisplay"] = _display_rate(row["digOpportunityDigs"], row["digOpportunities"])
     row["blockShares"] = row["blockSolos"] + (row["blockAssists"] / 2)
     row["blockSharesDisplay"] = _display_shares(row["blockSolos"], row["blockAssists"])
     row.pop("receptionGradeSum", None)

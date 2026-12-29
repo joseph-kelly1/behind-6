@@ -3,6 +3,8 @@ from copy import deepcopy
 from fixtures.sample import sample_project
 from scoring.match_stats import match_stats
 from scoring.rotations import walk_set
+from scoring.season_analysis import analysis
+from server.transfer_csv import build_export_csv
 
 
 def _player(pid, name, number):
@@ -499,3 +501,76 @@ def test_sample_project_still_scores_without_inferred_aces():
     assert stats["partial"] is True
     assert _team(stats, "home")["unknownContacts"] >= 1
     assert ("home", None) in players
+
+
+def _one_rally(winner, contacts, **rally_extra):
+    return _project(
+        [{"id": "r1", "start": 1.0, "end": 4.0, "winner": winner, "confirmed": True,
+          "contacts": contacts, **rally_extra}]
+    )
+
+
+def test_dig_success_rate_counts_only_undisputed_digs_on_assigned_opportunities():
+    stats = match_stats(_one_rally("home", [
+        _contact("c1", 1.1, "home", "h2", "dig", "dig", opportunity=True),
+        _contact("c2", 1.2, "home", "h2", "dig", "dig"),
+        _contact("c3", 1.3, "home", "h2", "dig", "dig", opportunity=True, disputed=True),
+    ]))
+    for row in (_rows(stats)[("home", "h2")], _team(stats, "home")):
+        assert row["digs"] == 3
+        assert row["digOpportunities"] == 1
+        assert row["digOpportunityDigs"] == 1
+        assert row["digSuccessRate"] == 1
+        assert row["digSuccessRateDisplay"] == "1.000"
+
+
+def _conceded(stats):
+    return {key: row["pointsConceded"] for key, row in _rows(stats).items() if row["pointsConceded"]}
+
+
+def test_two_errors_in_one_rally_concede_one_point_to_the_first_fault():
+    errors = [
+        _contact("c1", 1.1, "home", "h1", "serve", "error"),
+        _contact("c2", 1.2, "home", "h2", "attack", "error"),
+    ]
+    stats = match_stats(_one_rally("away", errors))
+    assert _conceded(stats) == {("home", "h1"): 1}
+    causes = _team(stats, "home")["pointsByCause"]
+    assert [(row["cause"], row["conceded"]) for row in causes] == [("serveError", 1)]
+
+
+def test_stored_cause_picks_the_terminal_error():
+    contacts = [
+        _contact("c1", 1.1, "home", "h1", "reception", "error"),
+        _contact("c2", 1.2, "home", "h2", "attack", "error"),
+    ]
+    assert _conceded(match_stats(_one_rally("away", contacts, cause="attackError"))) == {("home", "h2"): 1}
+    assert _conceded(match_stats(_one_rally("away", contacts, cause="receptionError"))) == {("home", "h1"): 1}
+    assert _conceded(match_stats(_one_rally("away", contacts, cause="kill"))) == {}
+
+
+def test_reception_error_on_an_ace_is_charged_to_the_ace_not_the_receiver():
+    contacts = [
+        _contact("c1", 1.1, "away", "a1", "serve", "ace"),
+        _contact("c2", 1.2, "home", "h2", "reception", "error"),
+    ]
+    for extra in ({}, {"cause": "ace"}):
+        stats = match_stats(_one_rally("away", contacts, **extra))
+        assert _conceded(stats) == {}
+        assert _team(stats, "home")["concededAces"] == 1
+        assert _rows(stats)[("home", "h2")]["receptionErrors"] == 1
+
+
+def test_season_and_csv_reports_show_the_dig_success_numerator():
+    project = _one_rally("home", [
+        _contact("c1", 1.1, "home", "h2", "dig", "dig", opportunity=True),
+        _contact("c2", 1.2, "home", "h2", "dig", "dig"),
+    ])
+    entries = [{"id": "m1", "matchKey": "m1", "tournament": "Cup", "playedAt": "2026-01-02", "project": project}]
+    report = analysis(entries, {}, {"team": "Home"})
+    player = next(row for row in report["players"] if row["name"] == "Home 2")
+    rate = next(item for item in player["measures"] if item["key"] == "digRate")
+    assert (rate["numerator"], rate["denominator"]) == (1, 1)
+    lines = build_export_csv(project).splitlines()
+    header = next(line for line in lines if "digOpportunityDigs" in line)
+    assert "digSuccessRate" in header

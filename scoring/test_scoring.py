@@ -253,3 +253,12 @@ def test_replay_contacts_are_skipped_and_errors_are_attack_errors_only():
         }
     )
     assert conceded == {"home": 2, "away": 1}
+
+
+def test_two_errors_in_one_rally_concede_one_point_in_verified_stats():
+    contacts = [
+        {"id": "c1", "time": 1.0, "team": "home", "playerId": "h1", "skill": "serve", "outcome": "error"},
+        {"id": "c2", "time": 2.0, "team": "home", "playerId": "h2", "skill": "attack", "outcome": "error"},
+    ]
+    rows = verified_stats(_project([{"id": "r1", "winner": "away", "confirmed": True, "contacts": contacts}]))
+    assert [(row["playerId"], row["pointsConceded"]) for row in rows if row["pointsConceded"]] == [("h1", 1)]

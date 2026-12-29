@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from scoring.rules import rules_problem
 from server.calibration import validate_calibrations, validate_point_sources
 from server.ids import is_safe_id
 
@@ -39,6 +40,9 @@ def validate_project(body: object) -> dict:
     if "rules" in body and body.get("rules") is not None:
         if not isinstance(body.get("rules"), dict):
             raise ValueError("Project rules must be an object")
+        problem = rules_problem(body["rules"])
+        if problem:
+            raise ValueError(problem)
     sets = body.get("sets")
     if not isinstance(sets, list):
         raise ValueError("Project sets must be a list")

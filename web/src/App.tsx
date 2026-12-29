@@ -92,6 +92,8 @@ import { CourtCriteriaNote } from './ui/CourtFilters.tsx'
 import { CourtReport } from './ui/CourtReport.tsx'
 import { HistoryPanel } from './ui/HistoryPanel.tsx'
 import { localOrRemoteStats, MatchStatsPanel } from './ui/MatchStatsPanel.tsx'
+import { ruleWarnings } from './domain/rules.ts'
+import { RulesPanel, RuleWarnings } from './ui/RulesPanel.tsx'
 import { SkillEditor } from './ui/SkillEditor.tsx'
 import { TrackingPanel } from './ui/TrackingPanel.tsx'
 import { ProviderPanel } from './ui/ProviderPanel.tsx'
@@ -1666,6 +1668,7 @@ export default function App() {
             Complete set after score check
           </button>
           {currentSet.complete ? <p className="hint">This set is marked complete.</p> : null}
+          <RuleWarnings warnings={ruleWarnings(project, currentSet.id)} />
         </section>
       ) : null}
 
@@ -1757,6 +1760,7 @@ export default function App() {
               )
             })}
           </div>
+          <RulesPanel project={project} onChange={commit} />
           <h2>Set start</h2>
           <p className="hint">Starting slots, first serve, rotation and court ends stay on this page. Later points use the pre-rally rotation from the score.</p>
           <div className="grid-2">

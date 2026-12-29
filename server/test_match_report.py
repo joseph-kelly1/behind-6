@@ -130,3 +130,19 @@ def test_web_stage_two_edits_save_and_recompute_conflicts(tmp_path):
     assert replay_row["homeLineup"][0] == body["sets"][0]["homeLineup"][0]
     assert report["sets"][0]["conflicts"]
     assert report["stats"]["rubricVersion"] == "club-2026"
+
+
+def test_match_report_returns_rules_warnings_without_changing_scores(tmp_path):
+    client = make_client(tmp_path)
+    project = client.get("/api/project").json()
+    before = client.get("/api/match-report").json()
+    assert before["warnings"] == []
+    project["sets"][0]["complete"] = True
+    project["rules"] = {"pointsToWinSet": 25, "winBy": 2}
+    assert client.put("/api/project", json=project).status_code == 200
+    report = client.get("/api/match-report", params={"setId": "set-1"}).json()
+    assert [row["code"] for row in report["warnings"]] == ["setEndedEarly"]
+    assert report["sets"][0]["homeScore"] == before["sets"][0]["homeScore"]
+    project = client.get("/api/project").json()
+    project["rules"] = {"winBy": "two"}
+    assert client.put("/api/project", json=project).status_code == 400

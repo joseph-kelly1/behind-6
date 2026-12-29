@@ -99,7 +99,7 @@ PLAYER_MEASURES = (
     *_SERVE,
     *_RECEPTION,
     *_DIGS,
-    _rate("digRate", "Reviewed dig rate", _sum("digs"), _sum("digOpportunities")),
+    _rate("digRate", "Reviewed dig rate", _sum("digOpportunityDigs"), _sum("digOpportunities")),
     *_NET,
 )
 

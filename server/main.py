@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from scoring.rotations import walk_set
+from scoring.rules import rule_warnings
 from scoring.stats import team_points_conceded, verified_stats
 from server.auth import COOKIE_NAME, SESSION_DAYS, public_member
 from server.club import ClubHub
@@ -566,6 +567,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         return {
             "sets": report_sets,
             "stats": _match_stats(project, setId, rotationTeam, rotation),
+            "warnings": rule_warnings(project, setId),
         }
 
     @app.post("/api/video")

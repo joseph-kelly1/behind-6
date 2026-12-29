@@ -19,7 +19,57 @@ rules?: object
 rubricVersion?: string
 ```
 
-`rules` is preserved when present. Stage 2 does not read substitution or libero settings from it.
+`rules` is preserved when present. It may hold the competition rules below. It may also hold other keys, which the app keeps and does not read.
+
+## Competition rules
+
+Every field is optional. A missing field or `null` means "not set", and nothing is checked for it. `PUT /api/project` returns HTTP 400 when a listed field has another type or is too small.
+
+| Field | Value | Check |
+| --- | --- | --- |
+| `pointsToWinSet` | whole number, at least 1 | Set ended before the winning score, or play continued after it |
+| `pointsToWinDecidingSet` | whole number, at least 1 | The same, for the deciding set |
+| `winBy` | whole number, at least 1 | Lead needed to win a set |
+| `pointCap` | whole number, at least 1 | The first team to reach it wins the set, whatever `winBy` says |
+| `setsInMatch` | whole number, at least 1 | Names the deciding set |
+| `substitutionsPerSet` | whole number, 0 or more | Substitutions by one team in one set |
+| `reentryOnlyForReplacedPlayer` | boolean | A player who left may only swap back with the same player |
+| `liberoMayServe` | boolean | `false` warns when the libero is due to serve |
+| `liberoBackRowOnly` | boolean | `true` warns when the libero is in the front row |
+
+Warnings never change a score, a rotation or a stat. `scoring.rules.rule_warnings(project, set_id=None)` and `ruleWarnings` in `web/src/domain/rules.ts` compute them from the score walk. The walk lists the lineup changes it applied in `lineupEvents`. A change that the walk rejects is a conflict and is not counted.
+
+How the checks read the rules:
+
+- A substitution is an applied `substitution` or an applied `return` that undoes one. Libero swaps do not count.
+- The deciding set is the set whose position in `project.sets` equals `setsInMatch`. Without `setsInMatch`, every set uses `pointsToWinSet`. The deciding set is not checked against `pointsToWinSet` when `pointsToWinDecidingSet` is missing.
+- Without `winBy`, the app cannot tell when play should have stopped, unless a team reached `pointCap`.
+- A set counts as ended early only when it is marked complete.
+- The libero checks read confirmed rallies only. Each libero stay gives at most one warning of each kind.
+
+Each warning is `{ code, setId, rallyId, team, message }`. `rallyId` and `team` can be `null`. The codes are `excessSubstitution`, `illegalReentry`, `liberoFrontRow`, `liberoServe`, `playAfterSetWon` and `setEndedEarly`.
+
+The web app offers two presets. A preset replaces the fields above and keeps other keys.
+
+| Field | NCAA women's indoor | FIVB indoor |
+| --- | --- | --- |
+| `pointsToWinSet` | 25 | 25 |
+| `pointsToWinDecidingSet` | 15 | 15 |
+| `winBy` | 2 | 2 |
+| `pointCap` | not set | not set |
+| `setsInMatch` | 5 | 5 |
+| `substitutionsPerSet` | 15 | 6 |
+| `reentryOnlyForReplacedPlayer` | false | true |
+| `liberoMayServe` | true | false |
+| `liberoBackRowOnly` | true | true |
+
+Neither competition caps the score, so the presets leave `pointCap` unset. These rules are not checked:
+
+- NCAA: a player who returns must take the same place in the serving order, and the libero may serve in only one place in the serving order.
+- FIVB: a starter may leave and return once per set, and a substitute may enter once per set.
+- Both: the other libero replacement rules, such as the rally that must be played between two libero replacements.
+
+Check the current rule book for your season before you rely on a preset.
 
 ## Optional set fields
 
@@ -149,7 +199,8 @@ A point with `estimated: true` is a takeoff estimate. `ballSource` holds the pix
     conflicts: string[],
     complete
   }],
-  stats
+  stats,
+  warnings
 }
 ```
 
@@ -181,6 +232,8 @@ Until the stats module accepts the rotation keyword arguments, the server still 
 
 `GET /api/report?setId=ID` still returns Stage 1 keys. Its rows come from the same walk, so they include the new row keys.
 
+`warnings` is the list of [competition rule](#competition-rules) warnings for the sets in the report.
+
 ## History
 
 Every successful `PUT /api/project` stores the saved snapshot in the same SQLite transaction as the project row.
@@ -195,6 +248,6 @@ An existing install migrates in place. Current project, media and reels stay. Th
 
 ## Walk helper
 
-`scoring.rotations.walk_set(set_obj, project=None)` still returns `rows`, `homeScore`, `awayScore`, `homeRotation`, `awayRotation` and `server`. It also returns `conflicts`, `near`, `homeLineup` and `awayLineup` for the state after the last rally.
+`scoring.rotations.walk_set(set_obj, project=None)` still returns `rows`, `homeScore`, `awayScore`, `homeRotation`, `awayRotation` and `server`. It also returns `conflicts`, `near`, `homeLineup` and `awayLineup` for the state after the last rally. `lineupEvents` lists the applied lineup changes as `{ changeId, rallyId, team, slot, kind, playerIn, playerOut }`, where `kind` is `substitution`, `libero` or `liberoReturn`.
 
 Callers that only read Stage 1 keys keep working. `walk_set(set_obj)` remains valid.

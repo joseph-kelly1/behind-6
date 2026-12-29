@@ -48,6 +48,7 @@ export type PlayerStatRow = {
   controlledDigs: number
   digMisses: number
   digOpportunities: number
+  digOpportunityDigs: number
   digUnknownOpportunities: number
   digDisputed: number
   digSuccessRate: number | null
@@ -237,6 +238,7 @@ function blankPlayer(team: Side, playerId: string | null): MutablePlayer {
     controlledDigs: 0,
     digMisses: 0,
     digOpportunities: 0,
+    digOpportunityDigs: 0,
     digUnknownOpportunities: 0,
     digDisputed: 0,
     digSuccessRate: null,
@@ -324,8 +326,8 @@ function finishSkillRates(row: MutablePlayer | MutableTeam) {
   row.receptionAverageGrade = rate(row.receptionGradeSum, row.receptionGraded)
   row.receptionPositiveRateDisplay = displayRate(row.receptionPositive, row.receptionGraded)
   row.receptionAverageGradeDisplay = displayAverage(row.receptionGradeSum, row.receptionGraded)
-  row.digSuccessRate = rate(row.digs, row.digOpportunities)
-  row.digSuccessRateDisplay = displayRate(row.digs, row.digOpportunities)
+  row.digSuccessRate = rate(row.digOpportunityDigs, row.digOpportunities)
+  row.digSuccessRateDisplay = displayRate(row.digOpportunityDigs, row.digOpportunities)
   row.blockShares = row.blockSolos + row.blockAssists / 2
   row.blockSharesDisplay = halfUp(row.blockShares)
 }
@@ -372,24 +374,64 @@ function finishTeam(row: MutableTeam): TeamStatRow {
   return finished
 }
 
-function pointCause(rally: Rally): string {
+const ERROR_SKILLS: Record<string, Contact['skill']> = {
+  attackError: 'attack',
+  serveError: 'serve',
+  receptionError: 'reception',
+  blockError: 'block',
+}
+
+// Code point order, as Python sorts contact ids.
+function inOrder(rally: Rally): Contact[] {
+  return [...rally.contacts].sort((a, b) => a.time - b.time || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+}
+
+/**
+ * The one point cause and, when a stored error ended the rally, that contact.
+ * A stored cause wins. Without one, the last contact decides, and successive faults count only the first.
+ */
+export function terminalPoint(rally: Rally, loser: Side): { cause: string; fault: Contact | null } {
+  const contacts = inOrder(rally)
   if (rally.cause && CAUSES.has(rally.cause)) {
-    return rally.cause
+    return { cause: rally.cause, fault: faultForCause(contacts, loser, rally.cause) }
   }
-  const contacts = [...rally.contacts].sort((a, b) => a.time - b.time || a.id.localeCompare(b.id))
-  const last = contacts.at(-1)
-  if (!last) {
-    return 'unknown'
+  if (!contacts.length) return { cause: 'unknown', fault: null }
+  let start = contacts.length
+  while (start && contacts[start - 1]!.team === loser && outcomeOf(contacts[start - 1]!) === 'error') start -= 1
+  if (start === contacts.length) return { cause: causeOf(contacts.at(-1)!), fault: null }
+  if (start) {
+    const before = contacts[start - 1]!
+    const earned = causeOf(before)
+    if (before.team !== loser && (earned === 'kill' || earned === 'ace' || earned === 'block')) return { cause: earned, fault: null }
   }
-  const outcome = last.outcome.toLowerCase()
-  if (last.skill === 'attack' && outcome === 'kill') return 'kill'
-  if (last.skill === 'serve' && outcome === 'ace') return 'ace'
-  if (last.skill === 'block' && outcome === 'kill') return 'block'
-  if (last.skill === 'attack' && outcome === 'error') return 'attackError'
-  if (last.skill === 'serve' && outcome === 'error') return 'serveError'
-  if (last.skill === 'reception' && outcome === 'error') return 'receptionError'
-  if (last.skill === 'block' && outcome === 'error') return 'blockError'
-  if (outcome === 'error') return 'otherError'
+  return { cause: causeOf(contacts[start]!), fault: contacts[start]! }
+}
+
+function faultForCause(contacts: Contact[], loser: Side, cause: string): Contact | null {
+  const skill = ERROR_SKILLS[cause]
+  if (!skill && cause !== 'otherError') return null
+  const named = Object.values(ERROR_SKILLS)
+  return contacts.findLast((contact) => {
+    if (contact.team !== loser) return false
+    if (!skill) return !named.includes(contact.skill) && outcomeOf(contact) === 'error'
+    return contact.skill === skill && (
+      outcomeOf(contact) === 'error' ||
+      (skill === 'block' && contact.blockCredit === 'error') ||
+      (skill === 'reception' && gradeOf(contact) === 0)
+    )
+  }) ?? null
+}
+
+function outcomeOf(contact: Contact): string {
+  return contact.outcome.toLowerCase()
+}
+
+function causeOf(contact: Contact): string {
+  const outcome = outcomeOf(contact)
+  if (contact.skill === 'attack' && outcome === 'kill') return 'kill'
+  if (contact.skill === 'serve' && outcome === 'ace') return 'ace'
+  if (contact.skill === 'block' && outcome === 'kill') return 'block'
+  if (outcome === 'error') return Object.keys(ERROR_SKILLS).find((key) => ERROR_SKILLS[key] === contact.skill) ?? 'otherError'
   return 'unknown'
 }
 
@@ -520,8 +562,10 @@ function countDig(contact: Contact, player: MutablePlayer, team: MutableTeam, ra
     }
     if (miss) row.digMisses += 1
     if (disputed) row.digDisputed += 1
-    else if (contact.opportunity === true) row.digOpportunities += 1
-    else if (contact.opportunity !== false && !success && !miss) row.digUnknownOpportunities += 1
+    else if (contact.opportunity === true) {
+      row.digOpportunities += 1
+      if (success) row.digOpportunityDigs += 1
+    } else if (contact.opportunity !== false && !success && !miss) row.digUnknownOpportunities += 1
     addId(row.digRallyIds, rallyId)
   }
   if (disputed) team.defensiveDisputed += 1
@@ -608,7 +652,7 @@ function scoreRally(
   const server = state?.server ?? 'home'
   const receiver = otherSide(server)
   const loser = otherSide(winner)
-  const cause = pointCause(rally)
+  const { cause, fault } = terminalPoint(rally, loser)
   teams[winner].pointsScored += 1
   teams[loser].pointsConceded += 1
   addId(teams[winner].rallyIds, rally.id)
@@ -622,7 +666,7 @@ function scoreRally(
   else if (cause === 'block') teams[loser].concededScoringBlocks += 1
   else teams[loser].concededOtherErrors += 1
 
-  const contacts = [...rally.contacts].sort((a, b) => a.time - b.time || a.id.localeCompare(b.id))
+  const contacts = inOrder(rally)
   serveRun(contacts, state, winner, server, players)
   firstAttacks(contacts, receiver, teams[receiver])
   const teamHadDig = { home: false, away: false }
@@ -641,7 +685,7 @@ function scoreRally(
     else if (contact.skill === 'dig') {
       if (countDig(contact, player, team, rally.id)) teamHadDig[contact.team] = true
     } else if (contact.skill === 'block') countBlock(contact, player, team, rally.id)
-    if (winner !== contact.team && contact.outcome.toLowerCase() === 'error') {
+    if (contact === fault) {
       player.pointsConceded += 1
     }
   })
@@ -667,25 +711,23 @@ function collect(project: Project, query: StatsQuery): { players: PlayerStatRow[
     }
   }
   const teams = { home: blankTeam('home'), away: blankTeam('away') }
-  let partial = Boolean(query.setId && sets.length === 0)
+  const partial = Boolean(query.setId && sets.length === 0) || sets.some((set) =>
+    !set.complete || set.rallies.some((rally) => !rally.confirmed || (rally.winner !== 'home' && rally.winner !== 'away' && rally.winner !== 'replay')))
 
   for (const set of sets) {
-    if (!set.complete) partial = true
-    teams.home.homeSetters = [...(set.homeSetters ?? teams.home.homeSetters)]
-    teams.away.awaySetters = [...(set.awaySetters ?? teams.away.awaySetters)]
+    if (set.homeSetters?.length) teams.home.homeSetters = [...set.homeSetters]
+    if (set.awaySetters?.length) teams.away.awaySetters = [...set.awaySetters]
     for (const rally of set.rallies) {
       const state = rowFor(set, rally.id)
       if (!inRotation(state, rotationTeam, query.rotation)) {
         continue
       }
       if (!rally.confirmed) {
-        partial = true
         teams.home.unreviewedRallies += 1
         teams.away.unreviewedRallies += 1
         continue
       }
       if (rally.winner !== 'home' && rally.winner !== 'away') {
-        if (rally.winner !== 'replay') partial = true
         continue
       }
       scoreRally(rally, state, rally.winner, players, teams)
@@ -693,17 +735,28 @@ function collect(project: Project, query: StatsQuery): { players: PlayerStatRow[
   }
 
   const playerRows: PlayerStatRow[] = []
+  const listed = new Set<string>()
   for (const team of ['home', 'away'] as Side[]) {
     const roster = team === 'home' ? project.home.players : project.away.players
     for (const person of roster) {
       const row = players.get(playerKey(team, person.id))
       if (row) playerRows.push(finishPlayer(row))
+      listed.add(playerKey(team, person.id))
     }
     const unknown = players.get(playerKey(team, null))
     if (unknown?._unknown) {
       playerRows.push(finishPlayer(unknown))
     }
   }
+
+  // Contacts can name a player who has since left the roster. Keep their totals.
+  const extras = [...players.values()].filter((row) => row.playerId !== null && !listed.has(playerKey(row.team, row.playerId)))
+  extras.sort((a, b) => {
+    const left = `${a.team}:${a.playerId}`
+    const right = `${b.team}:${b.playerId}`
+    return left < right ? -1 : left > right ? 1 : 0
+  })
+  playerRows.push(...extras.map(finishPlayer))
 
   return {
     players: playerRows,
@@ -716,7 +769,7 @@ export function matchStats(project: Project, query: StatsQuery = {}): MatchStats
   const rotationTeam = query.rotationTeam ?? 'home'
   const rotation = query.rotation && query.rotation >= 1 && query.rotation <= 6 ? query.rotation : undefined
   const current = collect(project, { ...query, rotationTeam, rotation })
-  const rubric = project.rubricVersion && project.rubricVersion.trim() ? project.rubricVersion : 'club-1'
+  const rubric = project.rubricVersion || 'club-1'
   const rotationRows = [1, 2, 3, 4, 5, 6].map((value) => {
     const slice = collect(project, { setId: query.setId, rotationTeam, rotation: value })
     return { rotation: value, players: slice.players, teams: slice.teams }
