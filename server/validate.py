@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from server.calibration import validate_calibrations, validate_point_sources
 from server.ids import is_safe_id
 
 SIDES = {"home", "away"}
@@ -122,6 +123,7 @@ def _set(item: object, seen_sets: set[str], roster_ids: dict[str, set[str]]) -> 
     seen_rallies = set()
     for rally in rallies:
         _rally(rally, seen_rallies)
+    validate_calibrations(item)
     if "changes" in item and item.get("changes") is not None:
         changes = item.get("changes")
         if not isinstance(changes, list):
@@ -216,6 +218,7 @@ def _contact(contact: object, seen: set[str]) -> None:
     if "blockCredit" in contact and contact.get("blockCredit") is not None:
         if contact.get("blockCredit") not in BLOCK_CREDIT:
             raise ValueError("Contact blockCredit is not recognised")
+    validate_point_sources(contact)
 
 
 def _change(change: object, seen: set[str]) -> None:

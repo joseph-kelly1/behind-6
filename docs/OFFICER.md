@@ -48,6 +48,19 @@ For example, in the sample, substitute Casey Nguyen for Maya Chen in Harbor's fi
 
 Older lineup records marked inactive do not change the six on court. Check them against the scorebook before entering a replacement. Correct any conflicts in rally order. For local video analysis, [split the recording at lineup changes](OBSERVATIONS.md) and give each clip its first rally ID.
 
+## Calibrate the camera
+
+Calibration lets a click on the film become a position on the court. Open Review and use the Court calibration panel.
+
+1. Choose "Mark four corners". Click the near left, near right, far right and far left floor corners.
+2. Check the yellow lines against the film. "Show court lines" hides or shows them. "Adjust corners" lets you drag a corner or move it with the arrow keys. Choose "Save corners" when the lines fit.
+3. Add check points where the lines cross. The panel shows the error for each one in metres and pixels. Without check points the error is not measured.
+4. If the camera moves, pause at the first frame after the move and choose "Start a new calibration here".
+
+To place a point, select a contact and choose "Click origin on video" or "Click end on video". For a hit in the air, click where the player left the floor. The app saves that as a takeoff estimate. To record where the ball was in the air, set the point type to "Ball in the air". The app keeps the pixel and does not turn it into a court position. "Mark origin unknown" and "Mark end unknown" clear a point.
+
+If you change a calibration, the points that used it appear under "Needs review". They do not move. Open each contact, then choose "Recompute from the saved pixel" or "Keep".
+
 ## Export a CSV report
 
 `GET /api/export.csv` downloads the six skill team and player report. Optional query fields match the match report:

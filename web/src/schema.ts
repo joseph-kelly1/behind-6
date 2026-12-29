@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { cornersProblem } from './domain/calibration.ts'
 
 export const SideSchema = z.enum(['home', 'away'])
 export const WinnerSchema = z.enum(['home', 'away', 'replay']).nullable()
@@ -17,6 +18,30 @@ export const BlockCreditSchema = z.enum(['solo', 'assist', 'touch', 'deflection'
 export const PointSchema = z.looseObject({
   x: z.number(),
   y: z.number(),
+})
+
+const PixelSchema = z.tuple([z.number(), z.number()])
+
+export const PointSourceSchema = z.looseObject({
+  pixel: PixelSchema.nullable(),
+  time: z.number(),
+  pointType: z.enum(['floor', 'takeoff', 'ball']),
+  from: z.enum(['videoClick', 'courtClick']),
+  calibrationId: z.string().nullable(),
+  calibrationVersion: z.number().nullable(),
+  review: z.enum(['placed', 'needsReview', 'kept']),
+  keptFor: z.object({ id: z.string(), version: z.number() }).nullish(),
+})
+
+export const CalibrationSchema = z.looseObject({
+  id: z.string().min(1),
+  start: z.number().min(0),
+  corners: z.array(PixelSchema).refine((corners) => cornersProblem(corners) === null, 'Calibration corners are not usable'),
+  width: z.number().positive(),
+  height: z.number().positive(),
+  version: z.number().int().min(1),
+  checks: z.array(z.looseObject({ pixel: PixelSchema, court: PointSchema })).nullish(),
+  error: z.object({ pixels: z.number(), metres: z.number() }).nullish(),
 })
 
 export const PlayerSchema = z.looseObject({
@@ -52,6 +77,9 @@ export const ContactSchema = z.looseObject({
   disputed: z.boolean().nullish(),
   participants: z.array(z.string()).nullish(),
   blockCredit: BlockCreditSchema.nullish(),
+  originSource: PointSourceSchema.nullish(),
+  endSource: PointSourceSchema.nullish(),
+  ballSource: PointSourceSchema.nullish(),
 })
 
 export const RallySchema = z.looseObject({
@@ -97,6 +125,7 @@ export const SetSchema = z.looseObject({
   homeSetters: z.array(z.number()).nullish(),
   awaySetters: z.array(z.number()).nullish(),
   changes: z.array(LineupChangeSchema).nullish(),
+  calibrations: z.array(CalibrationSchema).nullish(),
 })
 
 export const FilterSchema = z.looseObject({
@@ -316,6 +345,8 @@ export type Skill = z.infer<typeof SkillSchema>
 export type ChangeKind = z.infer<typeof ChangeKindSchema>
 export type BlockCredit = z.infer<typeof BlockCreditSchema>
 export type Point = z.infer<typeof PointSchema>
+export type PointSource = z.infer<typeof PointSourceSchema>
+export type Calibration = z.infer<typeof CalibrationSchema>
 export type Player = z.infer<typeof PlayerSchema>
 export type Team = z.infer<typeof TeamSchema>
 export type Contact = z.infer<typeof ContactSchema>

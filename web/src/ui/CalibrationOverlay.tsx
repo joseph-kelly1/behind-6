@@ -1,0 +1,110 @@
+import { useEffect, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react'
+import { CORNER_NAMES, COURT_LINES, cornersProblem, imagePoint, videoPixel, type Pixel } from '../domain/calibration.ts'
+import type { CalibrationControl } from './useCalibration.ts'
+
+const ARROWS: Record<string, Pixel> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+
+type Box = { left: number; top: number; width: number; height: number; filmWidth: number; filmHeight: number }
+
+function useVideoBox(videoRef: RefObject<HTMLVideoElement | null>): Box | null {
+  const [box, setBox] = useState<Box | null>(null)
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video) return
+    const measure = () =>
+      setBox({
+        left: video.offsetLeft,
+        top: video.offsetTop,
+        width: video.offsetWidth,
+        height: video.offsetHeight,
+        filmWidth: video.videoWidth,
+        filmHeight: video.videoHeight,
+      })
+    measure()
+    video.addEventListener('loadedmetadata', measure)
+    window.addEventListener('resize', measure)
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    observer?.observe(video)
+    return () => {
+      video.removeEventListener('loadedmetadata', measure)
+      window.removeEventListener('resize', measure)
+      observer?.disconnect()
+    }
+  }, [videoRef])
+  return box
+}
+
+export function CalibrationOverlay({ control, videoRef }: { control: CalibrationControl; videoRef: RefObject<HTMLVideoElement | null> }) {
+  const box = useVideoBox(videoRef)
+  const { active, draft, marking, markedCorners, showLines } = control
+  if (!box || !box.filmWidth) return null
+  const corners = marking ? null : (draft ?? active?.corners ?? null)
+  const drawLines = corners && (showLines || draft) && !cornersProblem(corners)
+  const radius = Math.max(box.filmWidth, box.filmHeight) / 100
+
+  function move(index: number, pixel: Pixel) {
+    control.setDraft((current) => current?.map((corner, i) => (i === index ? pixel : corner)) ?? null)
+  }
+
+  function onKeyDown(event: KeyboardEvent, index: number) {
+    const arrow = ARROWS[event.key]
+    const corner = draft?.[index]
+    if (!arrow || !corner) return
+    event.preventDefault()
+    event.stopPropagation()
+    const step = event.shiftKey ? 10 : 1
+    move(index, [corner[0] + arrow[0] * step, corner[1] + arrow[1] * step])
+  }
+
+  function onPointerMove(event: PointerEvent<SVGCircleElement>, index: number) {
+    const video = videoRef.current
+    if (!video || !event.currentTarget.hasPointerCapture(event.pointerId)) return
+    const pixel = videoPixel(event, video.getBoundingClientRect(), { width: video.videoWidth, height: video.videoHeight })
+    if (pixel) move(index, pixel)
+  }
+
+  return (
+    <svg
+      className="calibration-overlay"
+      viewBox={`0 0 ${box.filmWidth} ${box.filmHeight}`}
+      preserveAspectRatio="xMidYMid meet"
+      style={{ position: 'absolute', left: box.left, top: box.top, width: box.width, height: box.height, pointerEvents: 'none', overflow: 'visible' }}
+    >
+      {drawLines ? (
+        <g data-testid="court-lines" stroke="#ffe14d" strokeWidth="2" vectorEffect="non-scaling-stroke">
+          {COURT_LINES.map((line) => {
+            const [x1, y1] = imagePoint(corners, line.from)
+            const [x2, y2] = imagePoint(corners, line.to)
+            return <line key={line.name} data-line={line.name} x1={x1} y1={y1} x2={x2} y2={y2} />
+          })}
+        </g>
+      ) : null}
+      {marking
+        ? markedCorners.map(([x, y], index) => (
+            <circle key={index} cx={x} cy={y} r={radius / 2} fill="#ffe14d" stroke="#071114" />
+          ))
+        : null}
+      {draft
+        ? draft.map(([x, y], index) => (
+            <circle
+              key={index}
+              cx={x}
+              cy={y}
+              r={radius}
+              fill="rgba(255, 225, 77, 0.45)"
+              stroke="#071114"
+              strokeWidth="2"
+              tabIndex={0}
+              role="button"
+              aria-label={`Corner ${CORNER_NAMES[index]}. Arrow keys move it.`}
+              style={{ pointerEvents: 'all', cursor: 'grab', touchAction: 'none' }}
+              onClick={(event) => event.stopPropagation()}
+              onKeyDown={(event) => onKeyDown(event, index)}
+              onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
+              onPointerMove={(event) => onPointerMove(event, index)}
+            />
+          ))
+        : null}
+    </svg>
+  )
+}
