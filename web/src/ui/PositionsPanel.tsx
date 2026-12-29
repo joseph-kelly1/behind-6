@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react
 import { videoUrl } from '../api.ts'
 import {
   clock, countSummary, DIAGRAM, DIAGRAM_BOX, DOT_NOTES, dotAt, fromDiagramClick, needsCheck, sampleAt,
-  SOURCE_LABELS, STATUS_LABELS, toDiagram,
+  shortName, SOURCE_LABELS, STATUS_LABELS, toDiagram,
 } from '../domain/positions.ts'
 import { playerLabel } from '../domain/project.ts'
 import { cancelJob, errorText } from '../exports.ts'
@@ -118,6 +118,7 @@ export function PositionsPanel({ project, currentSet, dirty }: Props) {
 
   const shown = detail && detail.rallyId === rallyId ? detail : rally
   const name = (playerId: string) => playerLabel(project, shown?.team ?? 'home', playerId)
+  const short = (playerId: string) => shortName(playerId, project[shown?.team ?? 'home'].players, name(playerId))
 
   function choose(value: string, person: { anchor: TrackedPlayer['anchor']; entryIds: string[] }) {
     if (!shown || !value) return
@@ -159,7 +160,7 @@ export function PositionsPanel({ project, currentSet, dirty }: Props) {
   }
 
   const boxes = [
-    ...(shown?.players ?? []).map((item) => ({ key: item.playerId, label: name(item.playerId), path: item.path ?? [] })),
+    ...(shown?.players ?? []).map((item) => ({ key: item.playerId, label: short(item.playerId), path: item.path ?? [] })),
     ...(shown?.others ?? []).map((item, index) => ({
       key: `other-${item.trackId}`, label: item.notPlayer ? 'Not a player' : `Person ${index + 1}`, path: item.path ?? [],
     })),
@@ -238,7 +239,7 @@ export function PositionsPanel({ project, currentSet, dirty }: Props) {
                   aria-label={`Position ${player.position}, ${name(player.playerId)}${DOT_NOTES[dot.kind] ? `, ${DOT_NOTES[dot.kind]}` : ''}`}>
                   <circle cx={at.x} cy={at.y} r={0.45} />
                   <text className="position" x={at.x} y={at.y + 0.2}>{player.position}</text>
-                  <text x={at.x} y={at.y + 1}>{name(player.playerId)}</text>
+                  <text x={at.x} y={at.y + 1}>{short(player.playerId)}</text>
                   {DOT_NOTES[dot.kind].split(', ').map((words, index) => words
                     ? <text key={words} className="dot-note" x={at.x} y={at.y + 1.55 + index * 0.5}>{words}</text>
                     : null)}

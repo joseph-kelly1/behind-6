@@ -73,6 +73,14 @@ export const DOT_NOTES: Record<Dot['kind'], string> = {
   usual: 'not seen, usual place',
 }
 
+/** The first name, for drawings with little room. The full name when two players share it. */
+export function shortName(playerId: string, players: Array<{ id: string; name: string }>, fallback: string): string {
+  const first = (name: string) => name.trim().split(/\s+/)[0] ?? ''
+  const own = players.find((player) => player.id === playerId)
+  if (!own || !first(own.name)) return fallback
+  return players.filter((player) => first(player.name) === first(own.name)).length > 1 ? own.name : first(own.name)
+}
+
 export function needsCheck(player: TrackedPlayer): boolean {
   return !player.clear && player.source !== 'expected'
 }

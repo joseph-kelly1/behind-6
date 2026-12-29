@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TrackedPlayer } from '../positions.ts'
-import { clock, countSummary, dotAt, fromDiagramClick, needsCheck, sampleAt, toDiagram } from './positions.ts'
+import { clock, countSummary, dotAt, fromDiagramClick, needsCheck, sampleAt, shortName, toDiagram } from './positions.ts'
 
 const player = (extra: Partial<TrackedPlayer>): TrackedPlayer => ({
   playerId: 'h1', position: 1, source: 'expected', clear: false, at: null, usual: { x: 7.5, y: 2 },
@@ -29,6 +29,13 @@ describe('positions helpers', () => {
     expect(toDiagram({ x: 0, y: 0 })).toEqual({ x: 3, y: 10 })
     expect(toDiagram({ x: 40, y: -40 })).toEqual({ x: 15, y: 15 })
     expect(fromDiagramClick({ clientX: 0, clientY: 0 }, { ...rect, width: 0 })).toBeNull()
+  })
+
+  it('shortens a name only while it stays unique', () => {
+    const players = [{ id: 'a', name: 'Ari Cole' }, { id: 'b', name: 'Sam Lee' }, { id: 'c', name: 'Sam Diaz' }]
+    expect(shortName('a', players, 'x')).toBe('Ari')
+    expect(shortName('b', players, 'x')).toBe('Sam Lee')
+    expect(shortName('z', players, 'x')).toBe('x')
   })
 
   it('asks to check unclear names but not players nobody saw', () => {
