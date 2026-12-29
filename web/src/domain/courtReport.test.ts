@@ -132,6 +132,17 @@ describe('attack counts and drawn areas', () => {
     expect(areaSentence(counts)).toBe('1 kill on 2 mapped attacks ending here, 50% of mapped attacks, 1 other attack unmapped.')
   })
 
+  it('leaves a confirmed replay out of the counts and the area, as match stats do', () => {
+    const project = projectWith([
+      rally('r1', 0, [attack('a', 'home', { x: 4, y: 14 }, 'kill')]),
+      rally('r2', 10, [attack('b', 'home', { x: 4, y: 14 }, 'kill')], { winner: 'replay' }),
+    ])
+    const events = courtEvents(project, { skill: 'attack' })
+    expect(events).toHaveLength(2)
+    expect(attackCounts(events)).toMatchObject({ attacks: 1, kills: 1, mapped: 1, unconfirmed: 0 })
+    expect(areaCounts(events, WHOLE)).toMatchObject({ kills: 1, mapped: 1 })
+  })
+
   it('words the plan example', () => {
     expect(areaSentence({ kills: 6, mapped: 24, unmapped: 4, digEnds: 0, estimated: 0 }))
       .toBe('6 kills on 24 mapped attacks ending here, 25% of mapped attacks, 4 other attacks unmapped.')
