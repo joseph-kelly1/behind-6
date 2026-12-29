@@ -36,7 +36,7 @@ Substitution and libero tracking are out of scope. Starting lineups stay the six
 
 `rubricVersion` is `project.rubricVersion` when that field is a nonempty string. Otherwise it is `"club-1"`.
 
-Optional `project.rules` is ignored for counting. Club interpretation lives in the rubric version.
+Optional `project.rules` is ignored for counting. It only produces warnings, described in [server/stage2.md](../server/stage2.md#competition-rules). Club interpretation lives in the rubric version.
 
 ## Shared row rules
 
@@ -76,7 +76,7 @@ Optional contact fields:
 - `participants`: array of player IDs
 - `blockCredit`: `solo`, `assist`, `touch`, `deflection` or `error`
 
-Optional rally field `cause` is the single terminal point cause. Allowed values: `kill`, `ace`, `block`, `attackError`, `serveError`, `receptionError`, `blockError`, `otherError`, `unknown`. When `cause` is missing, the scorer uses the last contact only if that contact already stores a scoring outcome. It never infers an ace, assist or miss from contact order.
+Optional rally field `cause` is the single terminal point cause. Allowed values: `kill`, `ace`, `block`, `attackError`, `serveError`, `receptionError`, `blockError`, `otherError`, `unknown`. When `cause` is missing, the scorer uses the last contact only if that contact already stores a scoring outcome. It never infers an ace, assist or miss from contact order. The next section gives the full order.
 
 ## Terminal point
 
