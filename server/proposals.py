@@ -371,10 +371,10 @@ def undo_last(store, set_id: object, revision: object) -> dict:
                 contact[key] = None
     # Confirm again only when removing the contact gives back exactly the set the reviewer had confirmed.
     previous = item["previous"]
-    current = (rally["confirmed"], set_obj["complete"])
     rally["confirmed"], set_obj["complete"] = previous["confirmed"], previous["complete"]
     if _digest(set_obj) != previous["setDigest"]:
-        rally["confirmed"], set_obj["complete"] = current[0], False
+        # A rally confirmed with the contact in it was not confirmed without it.
+        rally["confirmed"], set_obj["complete"] = False, False
     saved = store.put_project(project, also=lambda conn, _saved: (_ensure(conn), _reopen(conn, item)))
     return {"id": item["id"], "project": saved}
 
