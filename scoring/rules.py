@@ -48,10 +48,17 @@ def rule_warnings(project: dict, set_id: str | None = None) -> list[dict]:
     return warnings
 
 
+def _format_player(person: dict) -> str:
+    """A blank number (a plain shirt) shows the name alone. Mirrors formatPlayer in web/src/domain/project.ts."""
+    raw = person.get("number")
+    number = "" if raw is None else str(raw).strip()
+    return f"#{number} {person.get('name')}" if number else f"{person.get('name')}"
+
+
 def _player(project: dict, team: str, player_id: str) -> str:
     for person in project[team].get("players") or []:
         if person.get("id") == player_id:
-            return f"#{person.get('number')} {person.get('name')}"
+            return _format_player(person)
     return player_id
 
 

@@ -1,6 +1,6 @@
 import pytest
 
-from scoring.rules import rule_warnings, rules_problem
+from scoring.rules import _format_player, rule_warnings, rules_problem
 from server.validate import validate_project
 from fixtures.sample import sample_project
 
@@ -20,3 +20,9 @@ def test_the_server_rejects_unusable_rule_values(rules):
 
 def test_a_project_without_rules_has_no_warnings():
     assert rule_warnings(sample_project({"set-1": "v", "set-2": "v"})) == []
+
+
+def test_a_blank_number_prints_the_name_alone():
+    assert _format_player({"name": "Sam", "number": ""}) == "Sam"
+    assert _format_player({"name": "Sam", "number": "   "}) == "Sam"
+    assert _format_player({"name": "Sam", "number": "7"}) == "#7 Sam"
