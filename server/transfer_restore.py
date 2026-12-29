@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from server.ids import is_safe_id, new_id
+from server.proposals import checked_proposals, replace_proposals
 from server.store import ConflictError, Store
 from server.transfer_archive import (
     ArchiveError,
@@ -34,6 +35,12 @@ def restore_backup(store: Store, archive_path: Path, revision: int) -> dict:
     films = parsed["media"].get("videos")
     if not isinstance(films, list):
         raise ArchiveError("media.json must list videos")
+    proposals = parsed["proposals"]
+    if proposals is not None:
+        try:
+            checked_proposals(proposals)
+        except ValueError as exc:
+            raise ArchiveError(str(exc)) from exc
     include_media = bool(parsed["manifest"].get("includeMedia"))
     staging = Path(tempfile.mkdtemp(prefix="behind6-restore-"))
     try:
@@ -53,7 +60,9 @@ def restore_backup(store: Store, archive_path: Path, revision: int) -> dict:
                 }
             )
         _commit_media(store, staged_media, id_map, films)
-        saved = store.put_project(restored)
+        # Older backups have no suggestions, so the ones already here stay.
+        also = None if proposals is None else (lambda conn, _saved: replace_proposals(conn, proposals))
+        saved = store.put_project(restored, also=also)
         _merge_history(store, remapped_history, saved)
         return saved
     finally:

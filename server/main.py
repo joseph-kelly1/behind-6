@@ -34,7 +34,9 @@ from server.store import CHUNK, ConflictError, Store
 from server.tracking import register_tracking_routes
 from server.providers import register_provider_routes
 from server.season import register_season_routes
+from server.proposals import register_proposal_routes
 from server import vision_bridge
+from vision.padding import MAX_PADDING_SECONDS, pad_intervals
 
 SIDES = {"home", "away"}
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -609,8 +611,11 @@ def create_app(store: Store | None = None) -> FastAPI:
         request: Request,
         videoId: str = Form(...),
         file: UploadFile | None = File(None),
+        padding: float = Form(0),
     ):
         require_access(request, "review")
+        if not 0 <= padding <= MAX_PADDING_SECONDS:
+            raise HTTPException(status_code=400, detail=f"Cut padding must be between 0 and {MAX_PADDING_SECONDS:g} seconds")
         ctx = current_ctx(request)
         has_file = file is not None and bool(file.filename)
         if not allow_suggestions(ctx["policy"], has_file=has_file, local=ctx["local"]):
@@ -643,6 +648,9 @@ def create_app(store: Store | None = None) -> FastAPI:
         cleaned = []
         for item in intervals or []:
             cleaned.append({"start": float(item["start"]), "end": float(item["end"])})
+        if padding:
+            padded = pad_intervals([{"id": index, **item} for index, item in enumerate(cleaned)], padding, media["duration"])
+            cleaned = [{"start": item["start"], "end": item["end"]} for item in padded]
         return {"intervals": cleaned}
 
     @app.post("/api/reel")
@@ -715,6 +723,7 @@ def create_app(store: Store | None = None) -> FastAPI:
     register_tracking_routes(app, resolve_store, require_access)
     register_provider_routes(app, resolve_store, require_access)
     register_season_routes(app, resolve_store, require_access)
+    register_proposal_routes(app, resolve_store, require_access)
 
     if WEB_DIST.is_dir():
         app.mount("/", StaticFiles(directory=WEB_DIST, html=True), name="ui")
