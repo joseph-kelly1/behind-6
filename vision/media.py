@@ -134,17 +134,22 @@ def render(source, output, intervals, before, after):
     if not clips:
         raise ValueError("no intervals to render")
     kept_frames = 0
-    output_cursor = 0.0
+    output_cursor_tick = 0
     for clip in clips:
-        clip["outputStart"] = output_cursor
-        clip["outputEnd"] = output_cursor + (clip["end"] - clip["start"])
-        output_cursor = clip["outputEnd"]
+        clip["startTick"] = int(round(clip["start"] / float(_TIME_BASE)))
+        clip["endTick"] = int(round(clip["end"] / float(_TIME_BASE)))
+        clip["outputStartTick"] = output_cursor_tick
+        clip["outputEndTick"] = output_cursor_tick + clip["endTick"] - clip["startTick"]
+        clip["outputStart"] = clip["outputStartTick"] * float(_TIME_BASE)
+        clip["outputEnd"] = clip["outputEndTick"] * float(_TIME_BASE)
+        output_cursor_tick = clip["outputEndTick"]
     with av.open(str(source)) as incoming, av.open(
         str(output), mode="w", options={"movflags": "+faststart"}
     ) as container:
         video = _add_video_stream(container, width, height, fps, _TIME_BASE)
         sound = _add_audio_stream(container, 48000, "stereo") if has_audio else None
         frame_index = 0
+        last_output_tick = -1
         for frame in incoming.decode(video=0):
             stamp = times[frame_index] if frame_index < len(times) else _frame_seconds(frame, 0.0)
             frame_index += 1
@@ -155,11 +160,15 @@ def render(source, output, intervals, before, after):
             if image.shape[1] != width or image.shape[0] != height:
                 image = cv2.resize(image, (width, height))
             encoded = av.VideoFrame.from_ndarray(image, format="bgr24")
-            out_time = clip["outputStart"] + max(0.0, stamp - clip["start"])
-            encoded.pts = int(round(out_time / float(_TIME_BASE)))
+            source_tick = int(round(stamp / float(_TIME_BASE)))
+            output_tick = clip["outputStartTick"] + max(0, source_tick - clip["startTick"])
+            if output_tick <= last_output_tick:
+                output_tick = last_output_tick + 1
+            encoded.pts = output_tick
             encoded.time_base = _TIME_BASE
             for packet in video.encode(encoded):
                 container.mux(packet)
+            last_output_tick = output_tick
             kept_frames += 1
         for packet in video.encode():
             container.mux(packet)
@@ -176,7 +185,7 @@ def render(source, output, intervals, before, after):
     return {
         "before": float(before),
         "after": float(after),
-        "duration": float(output_cursor),
+        "duration": output_cursor_tick * float(_TIME_BASE),
         "frames": kept_frames,
         "clips": [
             {
@@ -237,10 +246,13 @@ def _merge_render_clips(intervals, duration, before, after):
 
 
 def _clip_for_time(clips, stamp, duration):
+    tick = int(round(stamp / float(_TIME_BASE)))
     for clip in clips:
-        if clip["start"] <= stamp < clip["end"]:
+        start_tick = clip.get("startTick", int(round(clip["start"] / float(_TIME_BASE))))
+        end_tick = clip.get("endTick", int(round(clip["end"] / float(_TIME_BASE))))
+        if start_tick <= tick < end_tick:
             return clip
-        if stamp >= clip["end"] and clip["end"] >= duration - 1e-6 and stamp <= duration + 1e-6:
+        if tick >= end_tick and clip["end"] >= duration - 1e-6 and tick <= int(round(duration / float(_TIME_BASE))) + 1:
             return clip
     return None
 
