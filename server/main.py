@@ -35,6 +35,8 @@ from server.tracking import register_tracking_routes
 from server.providers import register_provider_routes
 from server.season import register_season_routes
 from server.proposals import register_proposal_routes
+from server.imports import receive_film
+from server.jobs import record_reel, register_jobs_routes
 from server import vision_bridge
 from vision.padding import MAX_PADDING_SECONDS, pad_intervals
 
@@ -569,22 +571,7 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.post("/api/video")
     async def post_video(request: Request, file: UploadFile = File(...)):
         require_access(request, "upload")
-        store_obj = resolve_store(request)
-        video_id, source, playback = store_obj.prepare_import_paths(file.filename or "upload.mp4")
-        wrote = 0
-        with source.open("wb") as handle:
-            while True:
-                chunk = await file.read(CHUNK)
-                if not chunk:
-                    break
-                handle.write(chunk)
-                wrote += len(chunk)
-        if wrote == 0:
-            raise HTTPException(status_code=400, detail="Video file is empty")
-        try:
-            return await run_in_threadpool(store_obj.finish_import, video_id, source, playback)
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail=f"Could not read video: {exc}") from exc
+        return await receive_film(resolve_store(request), file)
 
     @app.get("/api/video/{video_id}/timing")
     def get_video_timing(video_id: str, request: Request):
@@ -674,6 +661,11 @@ def create_app(store: Store | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Could not render reel: {exc}") from exc
+        session = current_ctx(request)["session"]
+        record_reel(
+            resolve_store(request), saved["reelId"], video_id, intervals, before, after,
+            None if session is None else session["memberId"],
+        )
         return {"url": saved["url"], "manifestUrl": saved["manifestUrl"]}
 
     @app.get("/api/reel/{reel_id}")
@@ -724,6 +716,7 @@ def create_app(store: Store | None = None) -> FastAPI:
     register_provider_routes(app, resolve_store, require_access)
     register_season_routes(app, resolve_store, require_access)
     register_proposal_routes(app, resolve_store, require_access)
+    register_jobs_routes(app, resolve_store, require_access)
 
     if WEB_DIST.is_dir():
         app.mount("/", StaticFiles(directory=WEB_DIST, html=True), name="ui")

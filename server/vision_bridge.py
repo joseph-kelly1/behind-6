@@ -45,13 +45,13 @@ def calibrate(corners: list, point: list) -> dict:
     return _vision().calibrate(corners, point)
 
 
-def suggest(source: Path, times: list[float], duration: float, proposal: Path | None = None):
+def suggest(source: Path, times: list[float], duration: float, proposal: Path | None = None, progress=None):
     proposal_path = None if proposal is None else Path(proposal)
-    return _vision().suggest(Path(source), times, duration, proposal_path)
+    return _vision().suggest(Path(source), times, duration, proposal_path, progress)
 
 
-def render(source: Path, output: Path, intervals: list[dict], before: float, after: float) -> dict:
-    return _vision().render(Path(source), Path(output), intervals, before, after)
+def render(source: Path, output: Path, intervals: list[dict], before: float, after: float, progress=None) -> dict:
+    return _vision().render(Path(source), Path(output), intervals, before, after, progress)
 
 
 def probe_timing(path: Path) -> dict:
