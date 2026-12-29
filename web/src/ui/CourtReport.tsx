@@ -63,6 +63,8 @@ type Props = {
   onSaveFilter: (name: string, criteria: FilterCriteria) => void
   onSet: (setId: string) => void
   onPlace: (point: Point) => void
+  /** What a court click places while editing, or null when no contact is selected. */
+  placing: string | null
 }
 
 export function CourtReport({
@@ -84,6 +86,7 @@ export function CourtReport({
   onSaveFilter,
   onSet,
   onPlace,
+  placing,
 }: Props) {
   const [drawArea, setDrawArea] = useState(false)
   const { criteria, wholeMatch, fullRally } = selection
@@ -186,7 +189,7 @@ export function CourtReport({
           </select>
           <button aria-pressed={view === 'team'} onClick={() => onView('team')}>Team view</button>
           <button aria-pressed={view === 'camera'} onClick={() => onView('camera')}>Camera view</button>
-          <button aria-pressed={edit} onClick={() => { setDrawArea(false); onEdit(!edit) }} disabled={!canEdit}>{edit ? 'Editing court' : 'Select paths'}</button>
+          <button aria-pressed={edit} onClick={() => { setDrawArea(false); onEdit(!edit) }} disabled={!canEdit}>{edit ? 'Editing court' : 'Edit court points'}</button>
         </div>
       </div>
       <CourtFilters
@@ -235,6 +238,11 @@ export function CourtReport({
           </label>
         </div>
       ) : null}
+      {edit && canEdit ? (
+        <p className="banner" role="status">
+          {placing ? `Click the court to place the ${placing}.` : 'Select a contact in Review first. Then click the court to place it.'}
+        </p>
+      ) : null}
       <CourtDiagram
         near={near}
         paths={paths}
@@ -254,13 +262,13 @@ export function CourtReport({
       />
       <p className="hint">
         Open circles mark the hit. Arrows end at the next contact or the floor. A square marks a block touch and a diamond marks a dig contact.
-        Dashed lines are estimates. Select a path to open its rally. Shift with Enter or a click opens the contact. Moving a linked dig moves the attack endpoint.
+        Dashed lines are estimates. Select a path to open its rally. Hold Shift with Enter or a click to open the contact. Moving a linked dig moves the attack endpoint.
       </p>
 
       <section className="stack court-counts" aria-label="Attack counts and area">
         {covers ? (
           <>
-            <table>
+            <div className="table-wrap"><table>
               <thead><tr><th>Attacks</th><th>Mapped</th><th>Unmapped</th><th>Kills</th><th>Kill rate</th></tr></thead>
               <tbody>
                 <tr>
@@ -271,7 +279,7 @@ export function CourtReport({
                   <td>{rateLabel(counts.kills, counts.attacks)}</td>
                 </tr>
               </tbody>
-            </table>
+            </table></div>
             {counts.unconfirmed ? <p className="hint">{countOf(counts.unconfirmed, 'unconfirmed attack')} drawn but not counted.</p> : null}
             <div className="row court-area-fields">
               <button aria-pressed={drawArea} onClick={() => { setDrawArea(!drawArea); if (!drawArea) onEdit(false) }}>Draw area</button>

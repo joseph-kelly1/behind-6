@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api.ts'
 import {
   getSeasonAnalysis, getSeasonPlays, measureText, NO_FILTERS, seasonCsvUrl, setSeasonDate,
@@ -43,6 +43,14 @@ export function SeasonAnalysisPanel({ canEdit, canExport, version }: Props) {
   const [plays, setPlays] = useState<(SeasonPlays & { who: string }) | null>(null)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(0)
+  const playsRef = useRef<HTMLElement | null>(null)
+
+  // The plays appear below the tables, often off screen from the button that asked for them.
+  useEffect(() => {
+    if (!plays) return
+    playsRef.current?.scrollIntoView?.({ block: 'nearest' })
+    playsRef.current?.focus({ preventScroll: true })
+  }, [plays])
 
   useEffect(() => {
     let alive = true
@@ -167,7 +175,7 @@ export function SeasonAnalysisPanel({ canEdit, canExport, version }: Props) {
           </table>
         </div>
 
-        {plays ? <section className="stack" aria-label="Contributing plays">
+        {plays ? <section ref={playsRef} tabIndex={-1} className="stack" aria-label="Contributing plays">
           <h4>{plays.who}: {plays.label}</h4>
           {plays.matches.length ? <>
             <p className="hint">The season bundle has no film. To play these rallies, open the match backup for each match below.</p>

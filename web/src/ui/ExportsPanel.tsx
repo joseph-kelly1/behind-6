@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { clipSources, countLabel, DEFAULT_PADDING, MAX_PADDING, paddingProblem, type ClipMode } from '../domain/exports.ts'
 import type { RallyMatch } from '../domain/filters.ts'
 import { cancelJob, deleteReel, errorText, getLibrary, getReelJobs, queueReel, type Job, type LibraryReel } from '../exports.ts'
@@ -19,7 +19,8 @@ export function ExportsPanel({ setId, matches, reelName, revision, dirty }: Prop
   const [before, setBefore] = useState(String(DEFAULT_PADDING.rally.before))
   const [after, setAfter] = useState(String(DEFAULT_PADDING.rally.after))
   const [jobs, setJobs] = useState<Job[]>([])
-  const [reels, setReels] = useState<LibraryReel[]>([])
+  const [reels, setReels] = useState<LibraryReel[] | null>(null)
+  const heading = useRef<HTMLHeadingElement | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const [tick, setTick] = useState(0)
@@ -76,7 +77,7 @@ export function ExportsPanel({ setId, matches, reelName, revision, dirty }: Prop
 
   return (
     <section className="stack" aria-label="Export library">
-      <h2>Export library</h2>
+      <h2 ref={heading} tabIndex={-1}>Export library</h2>
       <p className="hint">Reels render in the background from the saved project. You can keep working.</p>
       <div className="grid-2">
         <label className="field">Clip mode
@@ -134,8 +135,9 @@ export function ExportsPanel({ setId, matches, reelName, revision, dirty }: Prop
           )}
         </div>
       ))}
-      {reels.length === 0 ? <p className="hint">No reels yet.</p> : null}
-      {reels.map((reel) => (
+      {reels === null && !error ? <p className="hint" role="status">Loading reels…</p> : null}
+      {reels?.length === 0 ? <p className="hint">No reels yet.</p> : null}
+      {reels?.map((reel) => (
         <div key={reel.reelId} className="row" data-testid="library-reel">
           <span>{reel.name}</span>
           {reel.mode ? <span className="hint">{reel.before}s before, {reel.after}s after</span> : null}
@@ -150,7 +152,7 @@ export function ExportsPanel({ setId, matches, reelName, revision, dirty }: Prop
           ) : null}
           {reel.canDelete ? (
             <button onClick={() => {
-              if (window.confirm(`Delete "${reel.name}"? The match film stays.`)) void act(() => deleteReel(reel.reelId))
+              if (window.confirm(`Delete "${reel.name}"? The match film stays.`)) void act(async () => { await deleteReel(reel.reelId); heading.current?.focus() })
             }}>Delete</button>
           ) : null}
         </div>

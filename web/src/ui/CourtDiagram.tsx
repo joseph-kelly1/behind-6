@@ -1,5 +1,6 @@
-import { useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 import { courtToSvg, SVG, svgToCourt, toDisplayPoint, type CourtView } from '../domain/court.ts'
+import { spreadLabels } from '../domain/labels.ts'
 import { pathsNearPoint, type HitPath, type SvgPoint } from '../domain/courtHit.ts'
 import type { Area, CourtEvent } from '../domain/courtReport.ts'
 import type { Contact, Point, Side } from '../schema.ts'
@@ -90,7 +91,7 @@ function Path({ path, view, active, dim, label, onOpen }: {
       tabIndex={0}
       role="button"
       aria-label={label}
-      opacity={dim ? 0.16 : 1}
+      opacity={dim ? 0.35 : 1}
       onKeyDown={(event: KeyboardEvent<SVGGElement>) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
@@ -105,7 +106,7 @@ function Path({ path, view, active, dim, label, onOpen }: {
           <g key={index}>
             <path d={d} stroke="transparent" strokeWidth="6" fill="none" />
             {path.current ? <path d={d} stroke="#ffd447" strokeWidth="11" fill="none" /> : null}
-            <path d={d} stroke="white" opacity=".65" fill="none" strokeWidth="4.6" />
+            <path d={d} stroke={ink === COLORS.play ? '#143439' : 'white'} opacity=".65" fill="none" strokeWidth="4.6" />
             <path d={d} data-segment stroke={ink} fill="none" strokeWidth={active ? 3.8 : 2.5} strokeDasharray={dashed ? '7 5' : undefined} />
           </g>
         )
@@ -129,9 +130,6 @@ function Path({ path, view, active, dim, label, onOpen }: {
       ) : null}
       {labelAt ? (
         <text data-estimate x={labelAt.x + 4} y={labelAt.y + 14} fill="white" stroke="#143439" strokeWidth="3" paintOrder="stroke" fontSize="11">estimate</text>
-      ) : null}
-      {path.number ? (
-        <text x={first.point.x} y={first.point.y - 9} textAnchor="middle" fill="white" stroke="#143439" strokeWidth="3" paintOrder="stroke" fontSize="13" fontWeight="700">{path.number}</text>
       ) : null}
       {active && last ? <circle cx={last.to.point.x} cy={last.to.point.y} r="9" stroke={ink} strokeWidth="2" fill="none" /> : null}
     </g>
@@ -159,6 +157,20 @@ export function CourtDiagram({
   const rightName = view === 'team' || near === 'home' ? awayName : homeName
   const [choices, setChoices] = useState<CourtPath[] | null>(null)
   const anchor = useRef<Point | null>(null)
+  const svg = useRef<SVGSVGElement | null>(null)
+
+  // Review sends the coach here to place a point, so bring the court into view.
+  useEffect(() => {
+    if (!edit) return
+    svg.current?.scrollIntoView?.({ block: 'nearest' })
+    svg.current?.focus({ preventScroll: true })
+  }, [])
+
+  const numbered = paths.flatMap((path) => {
+    const first = drawn(path.shape.start, path.near, view) ?? drawn(path.shape.end, path.near, view)
+    return path.number && first ? [{ key: path.key, number: path.number, x: first.point.x, y: first.point.y - 9 }] : []
+  })
+  const spots = spreadLabels(numbered, 14)
 
   function svgPoint(event: MouseEvent<SVGSVGElement>) {
     const rect = event.currentTarget.getBoundingClientRect()
@@ -205,6 +217,8 @@ export function CourtDiagram({
   return (
     <div className="court-wrap">
       <svg
+        ref={svg}
+        tabIndex={-1}
         className={drawArea ? 'court-svg drawing' : 'court-svg'}
         viewBox={`0 0 ${SVG.width} ${SVG.height}`}
         role="group"
@@ -259,11 +273,17 @@ export function CourtDiagram({
             path={path}
             view={view}
             active={path.rally.id === selectedRallyId && (!selectedContactId || path.contact.id === selectedContactId)}
-            dim={selectedRallyId !== null && path.rally.id !== selectedRallyId}
+            dim={paths.some((item) => item.rally.id === selectedRallyId) && path.rally.id !== selectedRallyId}
             label={describePath(path)}
             onOpen={onOpen}
           />
         ))}
+        {/* Drawn last so no arrow covers a number. Each path's label already says its number. */}
+        <g className="court-numbers" aria-hidden="true">
+          {numbered.map((item, index) => (
+            <text key={item.key} x={spots[index]!.x} y={spots[index]!.y} textAnchor="middle" fill="white" stroke="#143439" strokeWidth="3" paintOrder="stroke" fontSize="13" fontWeight="700">{item.number}</text>
+          ))}
+        </g>
       </svg>
       {choices && choices.length > 1 ? (
         <div className="event-list overlap-list" role="list" aria-label="Matching plays">

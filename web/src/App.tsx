@@ -75,6 +75,7 @@ import {
   type SkipReason,
 } from './domain/bulkReview.ts'
 import { applySuggestions, insertRally, mergeWithNext, rallyAtTime, splitRally, trimRally } from './domain/timeline.ts'
+import { contactClip, rallyClip } from './domain/clip.ts'
 import { clampTime, stepTime } from './domain/video.ts'
 import { newId } from './ids.ts'
 import { clearPrivateCache, downloadText, exportProjectJson, loadLocalProject, loadLocalTimes, restoreProjectJson, saveLocalProject, saveLocalTimes, stampRevision } from './persist.ts'
@@ -87,6 +88,8 @@ import { courtClickPatch } from './domain/calibration.ts'
 import { CalibrationOverlay } from './ui/CalibrationOverlay.tsx'
 import { CalibrationPanel } from './ui/CalibrationPanel.tsx'
 import { useCalibration } from './ui/useCalibration.ts'
+import { useClip } from './ui/useClip.ts'
+import { SetterSlots } from './ui/SetterSlots.tsx'
 import type { OpenTarget } from './ui/CourtDiagram.tsx'
 import { CourtCriteriaNote } from './ui/CourtFilters.tsx'
 import { CourtReport } from './ui/CourtReport.tsx'
@@ -185,6 +188,9 @@ export default function App() {
   const revisionRef = useRef(1)
   const saveGeneration = useRef(0)
   const pendingSeek = useRef<number | null>(null)
+  const filmRef = useRef<HTMLDivElement | null>(null)
+  const showFilm = useRef(false)
+  const clip = useClip(videoRef, setPlaying)
   const sessionRef = useRef<Session>(LOCAL_SESSION)
   const dirtyRef = useRef(false)
   dirtyRef.current = dirty
@@ -333,7 +339,12 @@ export default function App() {
     const video = videoRef.current
     if (!video) return
     if (playing) {
-      void video.play()
+      video.play()?.catch((reason: unknown) => {
+        if (!(reason instanceof DOMException) || reason.name !== 'NotAllowedError') return
+        clip.cancel()
+        setPlaying(false)
+        setStatus('The browser blocked playback. Press Play to watch.')
+      })
     } else {
       video.pause()
     }
@@ -342,7 +353,15 @@ export default function App() {
   useEffect(() => {
     if (view === 'review') {
       applyVideoSeek()
+      if (showFilm.current) {
+        showFilm.current = false
+        filmRef.current?.scrollIntoView?.({ block: 'nearest' })
+        filmRef.current?.focus({ preventScroll: true })
+      }
+      return
     }
+    clip.cancel()
+    setPlaying(false)
   }, [view, currentSet?.videoId])
 
   useEffect(() => {
@@ -660,6 +679,7 @@ export default function App() {
 
   function seek(time: number, keepRallyId?: string | null) {
     if (!currentSet) return
+    clip.cancel()
     const next = clampTime(time, currentSet.duration || time)
     setPlayhead(next)
     pendingSeek.current = next
@@ -680,6 +700,7 @@ export default function App() {
   }
 
   function togglePlay() {
+    clip.cancel()
     setPlaying((value) => !value)
   }
 
@@ -819,6 +840,7 @@ export default function App() {
   }
 
   function focusCourtRally(nextSetId: string, nextRallyId: string, time: number) {
+    clip.cancel()
     setSetId(nextSetId)
     setRallyId(nextRallyId)
     setContactId(null)
@@ -828,12 +850,19 @@ export default function App() {
   }
 
   function openFromCourt(nextSetId: string, nextRallyId: string, nextContactId: string, target: OpenTarget) {
-    const rally = project?.sets.find((set) => set.id === nextSetId)?.rallies.find((item) => item.id === nextRallyId)
+    const set = project?.sets.find((item) => item.id === nextSetId)
+    const rally = set?.rallies.find((item) => item.id === nextRallyId)
     const contact = rally?.contacts.find((item) => item.id === nextContactId)
-    if (!rally || !contact) return
-    focusCourtRally(nextSetId, nextRallyId, target === 'contact' ? contact.time : rally.start)
+    if (!set || !rally || !contact) return
+    const window = target === 'contact' ? contactClip(contact.time, set.duration) : rallyClip(rally)
+    focusCourtRally(nextSetId, nextRallyId, window.start)
     setContactId(nextContactId)
     setView('review')
+    showFilm.current = true
+    if (set.videoId) {
+      clip.start(window.end)
+      setPlaying(true)
+    }
   }
 
   function placeCourtPoint(point: { x: number; y: number }) {
@@ -1044,7 +1073,7 @@ export default function App() {
         </p>
       ) : null}
 
-      {view !== 'tracking' && view !== 'providers' && view !== 'season' ? <div className="toolbar">
+      {view === 'review' || view === 'team' ? <div className="toolbar">
         <div className="row">
           <label className="field">
             Import video into a fresh set
@@ -1083,7 +1112,7 @@ export default function App() {
             <strong>Sets</strong>
             <div className="set-list">
               {project.sets.map((set) => (
-                <button key={set.id} aria-current={set.id === currentSet.id} onClick={() => { setSetId(set.id); setRallyId(null); setPlayhead(0); setSelectedRallyIds([]); setBatchSkipped([]) }}>
+                <button key={set.id} aria-current={set.id === currentSet.id} onClick={() => { clip.cancel(); setSetId(set.id); setRallyId(null); setPlayhead(0); setSelectedRallyIds([]); setBatchSkipped([]) }}>
                   {set.name} · {set.near === 'home' ? project.home.name : project.away.name} near
                 </button>
               ))}
@@ -1153,14 +1182,14 @@ export default function App() {
           </aside>
 
           <section className="stage">
-            <div className="video-wrap" onClick={calibration.onVideoClick}>
+            <div className="video-wrap" ref={filmRef} tabIndex={-1} role="group" aria-label="Match film" onClick={calibration.onVideoClick}>
               {currentSet.videoId ? (
                 <video
                   ref={videoRef}
                   src={videoUrl(currentSet.videoId)}
                   onLoadedMetadata={() => applyVideoSeek()}
-                  onTimeUpdate={(event) => setPlayhead(event.currentTarget.currentTime)}
-                  onEnded={() => setPlaying(false)}
+                  onTimeUpdate={(event) => { setPlayhead(event.currentTarget.currentTime); clip.check() }}
+                  onEnded={() => { clip.cancel(); setPlaying(false) }}
                 />
               ) : (
                 <div className="video-fallback">
@@ -1420,6 +1449,7 @@ export default function App() {
             onOpen={openFromCourt}
             onFocusRally={focusCourtRally}
             onSaveFilter={(name, next) => commit(saveFilter(project, name, next))}
+            placing={currentContact ? `${placeEnd ? 'end' : 'origin'} of the ${currentContact.skill} at ${currentContact.time.toFixed(2)}s` : null}
             onSet={(next) => { setSetId(next); setRallyId(null); setContactId(null) }}
             onPlace={placeCourtPoint}
           />
@@ -1437,7 +1467,7 @@ export default function App() {
             <span>set score</span>
             <div><small>{project.away.name}</small><strong>{awayScore}</strong></div>
           </div>
-          <table>
+          <div className="table-wrap"><table>
             <thead>
               <tr><th>Rally</th><th>Before</th><th>Server</th><th>Home rot</th><th>Away rot</th><th>Winner</th></tr>
             </thead>
@@ -1456,7 +1486,7 @@ export default function App() {
                 )
               })}
             </tbody>
-          </table>
+          </table></div>
           <div className="row">
             <button aria-pressed={reportScope === 'set'} onClick={() => setReportScope('set')}>This set</button>
             <button aria-pressed={reportScope === 'match'} onClick={() => setReportScope('match')}>Whole match</button>
@@ -1481,7 +1511,7 @@ export default function App() {
             Only confirmed contacts count. A lone serve tag does not become an ace.
             {` ${project.home.name} conceded ${conceded.home}. ${project.away.name} conceded ${conceded.away}.`}
           </p>
-          <table>
+          <div className="table-wrap"><table>
             <thead>
               <tr><th>Player</th><th>Attacks</th><th>Kills</th><th>Errors</th><th>Hit %</th><th>Digs</th><th>Aces</th><th>Conceded</th></tr>
             </thead>
@@ -1499,7 +1529,7 @@ export default function App() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           <h2>Named filter</h2>
           <div className="grid-2">
             <label className="field">Name<input aria-label="Name" value={filterName} onChange={(event) => setFilterName(event.target.value)} /></label>
@@ -1805,17 +1835,12 @@ export default function App() {
           {(['home', 'away'] as Side[]).map((side) => {
             const setters = side === 'home' ? currentSet.homeSetters ?? [] : currentSet.awaySetters ?? []
             return (
-              <label className="field" key={`${side}-setters`}>
-                {teamOf(project, side).name} setter slots
-                <input
-                  aria-label={`${teamOf(project, side).name} setter slots`}
-                  value={setters.join(',')}
-                  onChange={(event) => {
-                    const next = event.target.value.split(',').map((item) => Number(item.trim())).filter((item) => item >= 1 && item <= 6)
-                    mutateSet(side === 'home' ? { ...currentSet, homeSetters: next } : { ...currentSet, awaySetters: next })
-                  }}
-                />
-              </label>
+              <SetterSlots
+                key={`${currentSet.id}-${side}-setters`}
+                team={teamOf(project, side).name}
+                slots={setters}
+                onChange={(next) => mutateSet(side === 'home' ? { ...currentSet, homeSetters: next } : { ...currentSet, awaySetters: next })}
+              />
             )
           })}
           </fieldset>
@@ -1881,7 +1906,7 @@ export default function App() {
           ) : (
             <p className="hint">Full backup and restore stay with an admin.</p>
           )}
-          <button disabled={!canEdit} onClick={() => { commit(cloneSample()); setSetId('set-1'); setStatus('Sample reloaded') }}>Reload local sample</button>
+          <button disabled={!canEdit} onClick={() => { if (!window.confirm('Replace the open match with the sample match?')) return; commit(cloneSample()); setSetId('set-1'); setStatus('Sample reloaded') }}>Reload local sample</button>
           <button onClick={() => void refreshHistory()}>Load edit history</button>
           {inspecting !== null ? <p className="hint">Inspecting revision {inspecting}. Restore writes a new revision and keeps the old ones.</p> : null}
           <HistoryPanel

@@ -108,7 +108,7 @@ export function MatchStatsPanel({
           </select>
         </label>
       </div>
-      <table>
+      <div className="table-wrap"><table>
         <thead>
           <tr>
             <th><button onClick={() => toggleSort('rotation')}>Rotation</button></th>
@@ -141,9 +141,9 @@ export function MatchStatsPanel({
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       <h2>Team measures</h2>
-      <table>
+      <div className="table-wrap"><table>
         <thead>
           <tr>
             <th>Team</th>
@@ -170,9 +170,9 @@ export function MatchStatsPanel({
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       <h2>Player totals</h2>
-      <table>
+      <div className="table-wrap"><table>
         <thead>
           <tr>
             <th>Player</th>
@@ -209,7 +209,7 @@ export function MatchStatsPanel({
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       {rotation !== '' ? (
         <div className="event-list">
           {(teamRow(stats, rotationTeam)?.rallyIds ?? []).map((rallyId) => (

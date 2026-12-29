@@ -8,6 +8,7 @@
   --muted-foreground: #4e6469;
   --accent: #007f68;
   --accent-ink: #ffffff;
+  --link: #006a57;
   --danger: #c6321f;
   --kill: #007151;
   --dig: #184fc7;
@@ -27,6 +28,7 @@
     --muted: #1d333d;
     --muted-foreground: #acbec7;
     --accent-ink: #041411;
+    --link: #5fd3b8;
     --shadow: 0 1px 3px #0006;
     color-scheme: dark;
   }
@@ -529,3 +531,91 @@ th { font-size: 12px; color: var(--muted-foreground); font-weight: 600; }
 .event-list .event-row button { width: auto; }
 .event-list .event-row button:first-child { flex: 1 1 260px; }
 .event-row[aria-current='true'] { outline: 2px solid var(--foreground); border-radius: 8px; }
+
+/* Grid and flex children may shrink below their content, so wide content scrolls in its own box. */
+.stack, .event-list, .set-list, .rally-list { grid-template-columns: minmax(0, 1fr); }
+.grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+input, select, textarea { min-width: 0; max-width: 100%; }
+fieldset { min-width: 0; }
+.row { flex-wrap: wrap; }
+.table-wrap { max-width: 100%; overflow-x: auto; }
+.scoreboard > div { display: grid; min-width: 0; }
+a { color: var(--link); }
+
+button[aria-pressed='true']:not(.primary) {
+  border-color: var(--foreground);
+  background: var(--muted);
+}
+
+label.field:has(> input[type='checkbox']) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.video-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.video-instruction {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 16px);
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #071114e6;
+  color: #fff;
+  pointer-events: none;
+}
+
+.season-table-wrap table[aria-label='Team measures'] { min-width: 0; }
+.season-measures td button { scroll-margin-left: 10em; }
+.season-measures [aria-label='Team measures'] td { white-space: normal; }
+
+/* The player's name stays in view while the many measure columns scroll. */
+.season-measures [aria-label='Player measures'] th[scope='row'] {
+  position: sticky;
+  left: 0;
+  min-width: 9em;
+  max-width: 9em;
+  background: var(--panel);
+}
+
+.tracking-panel table { overflow-wrap: normal; }
+
+.proposal-queue .proposal-film {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  max-height: min(320px, 40vh);
+}
+
+.proposal-queue .proposal-card { scroll-margin-top: min(330px, 41vh); }
+
+/* Each column scrolls on its own, so the film stays beside its controls. */
+@media (min-width: 1101px) {
+  .workspace { align-items: start; }
+  .sidebar, .inspector, .stage { position: sticky; top: 0; max-height: 100vh; }
+  .sidebar, .inspector { align-self: stretch; height: 100vh; }
+}
+
+/* On one column the film comes first. */
+@media (max-width: 1100px) {
+  .stage { order: -1; }
+}
+
+@media (max-width: 720px) {
+  .timeline .rally { padding: 0; color: transparent; }
+  .court-numbers text { font-size: 21px; }
+  .court-svg g[letter-spacing] text { font-size: 19px; }
+  .report-panel td:first-child { white-space: nowrap; }
+}
+
+/* A number needs less room than a name. On a phone the two teams stack. */
+.team-panel .stack > .grid-2 { grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); }
+
+@media (max-width: 520px) {
+  .team-panel .grid-2:has(> .stack) { grid-template-columns: minmax(0, 1fr); }
+}

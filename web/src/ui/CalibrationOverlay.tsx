@@ -1,5 +1,5 @@
 import { useEffect, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react'
-import { CORNER_NAMES, COURT_LINES, cornersProblem, imagePoint, videoPixel, type Pixel } from '../domain/calibration.ts'
+import { CORNER_NAMES, COURT_LINES, INTERSECTIONS, cornersProblem, imagePoint, videoPixel, type Pixel } from '../domain/calibration.ts'
 import type { CalibrationControl } from './useCalibration.ts'
 
 const ARROWS: Record<string, Pixel> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
@@ -40,6 +40,14 @@ export function CalibrationOverlay({ control, videoRef }: { control: Calibration
   const box = useVideoBox(videoRef)
   const { active, draft, marking, markedCorners, showLines } = control
   if (!box || !box.filmWidth) return null
+  const { mode } = control
+  const instruction = marking
+    ? `Click the ${control.nextCornerName} floor corner.`
+    : mode?.kind === 'check'
+      ? `Click ${INTERSECTIONS[mode.index]?.name.toLowerCase()}.`
+      : mode?.kind === 'place'
+        ? `Click the ${mode.endpoint} on the film.`
+        : null
   const corners = marking ? null : (draft ?? active?.corners ?? null)
   const drawLines = corners && (showLines || draft) && !cornersProblem(corners)
   const radius = Math.max(box.filmWidth, box.filmHeight) / 100
@@ -66,6 +74,8 @@ export function CalibrationOverlay({ control, videoRef }: { control: Calibration
   }
 
   return (
+    <>
+    {instruction ? <p className="video-instruction" aria-hidden="true">{instruction}</p> : null}
     <svg
       className="calibration-overlay"
       viewBox={`0 0 ${box.filmWidth} ${box.filmHeight}`}
@@ -108,5 +118,6 @@ export function CalibrationOverlay({ control, videoRef }: { control: Calibration
           ))
         : null}
     </svg>
+    </>
   )
 }

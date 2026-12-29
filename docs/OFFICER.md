@@ -89,7 +89,7 @@ A square marks a block touch and a diamond marks a dig contact. To draw a point 
 
 The table shows the number of attacks, how many have an endpoint and how many do not, the kills and the kill rate. Draw area lets you drag a rectangle. You can also type its four sides in metres. The result reads like this: 6 kills on 24 mapped attacks ending here, 25% of mapped attacks, 4 other attacks unmapped. An attack that touched a block and links to it ends at the block. A dig endpoint is where the dig was observed, not where the ball would have landed. Area metres follow team view, so the counts stay the same in camera view and after teams change ends. Counts use confirmed rallies only.
 
-Select a path or a list entry to open its rally from the serve. Open contact starts at the contact. Show rally on court switches to full rally.
+Select a path or a list entry to open its rally. The film plays the whole rally and pauses at its end. Open contact plays from one second before the contact to two seconds after and then pauses. Press Play, step or seek and the film no longer pauses by itself. If the browser blocks playback, the film waits at the start until you press Play. Show rally on court switches to full rally.
 
 ## Export a CSV report
 
