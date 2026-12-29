@@ -4,15 +4,15 @@ Rows record the score, server, rotations, starting slots, camera side and
 serving player before each rally. Only confirmed home or away winners change
 the score. A receiving win is a side out and rotates that team once. A replay
 leaves score and serve order unchanged. Switch, adjustment, sanction and
-checkpoint changes apply before the named rally. Substitution, libero and
-return records stay on the set and do not change occupants.
+checkpoint changes apply before the named rally. Versioned lineup records
+also apply before that rally while preserving serving slots.
 """
 
 from __future__ import annotations
 
 SIDES = ("home", "away")
 APPLIED_KINDS = {"switch", "adjustment", "sanction", "checkpoint"}
-SKIPPED_KINDS = {"substitution", "libero", "return"}
+LINEUP_KINDS = {"substitution", "libero", "return"}
 
 
 def next_rotation(rotation: int) -> int:
@@ -72,6 +72,9 @@ def walk_set(set_obj: dict, project: dict | None = None) -> dict:
             rally_ids.append(rally_id)
     known_rallies = set(rally_ids)
     changes_by_rally: dict[str, list[dict]] = {rally_id: [] for rally_id in rally_ids}
+    libero_replacements: dict[tuple[str, int], str] = {}
+    active_libero: dict[str, str] = {}
+    substitution_replacements: dict[tuple[str, int], list[str]] = {}
     seen_change_ids: set[str] = set()
     for change in set_obj.get("changes") or []:
         if not isinstance(change, dict):
@@ -83,7 +86,13 @@ def walk_set(set_obj: dict, project: dict | None = None) -> dict:
                 conflicts.append(f"Duplicate change id {change_id}.")
             seen_change_ids.add(change_id)
         kind = change.get("kind")
-        if kind in SKIPPED_KINDS:
+        if kind in LINEUP_KINDS:
+            if type(change.get("lineupVersion")) is int and change.get("lineupVersion") == 1:
+                rally_id = change.get("rallyId")
+                if rally_id not in known_rallies:
+                    conflicts.append(f"Change {change_id or ''} names unknown rally {rally_id}.")
+                else:
+                    changes_by_rally[rally_id].append(change)
             continue
         rally_id = change.get("rallyId")
         if rally_id not in known_rallies:
@@ -116,6 +125,12 @@ def walk_set(set_obj: dict, project: dict | None = None) -> dict:
             )
             if conflict:
                 conflicts.append(conflict)
+            if change.get("kind") in LINEUP_KINDS:
+                conflict = _apply_lineup_change(
+                    change, home_lineup, away_lineup, libero_replacements, active_libero, substitution_replacements
+                )
+                if conflict:
+                    conflicts.append(conflict)
         serving_lineup = home_lineup if server == "home" else away_lineup
         serving_rotation = home_rotation if server == "home" else away_rotation
         rows.append(
@@ -225,3 +240,71 @@ def _apply_change(
         home_score = expected_home
         away_score = expected_away
     return home_score, away_score, home_rotation, away_rotation, server, near, conflict
+
+
+def _apply_lineup_change(
+    change: dict,
+    home_lineup: list[str],
+    away_lineup: list[str],
+    libero_replacements: dict[tuple[str, int], str],
+    active_libero: dict[str, str],
+    substitution_replacements: dict[tuple[str, int], list[str]],
+) -> str | None:
+    change_id = change.get("id") or ""
+    team = change.get("team")
+    slot = change.get("slot")
+    player_id = change.get("playerId")
+    if team not in SIDES or type(slot) is not int or slot < 1 or slot > 6 or not isinstance(player_id, str) or not player_id:
+        return f"Lineup change {change_id} needs a team, slot from 1 through 6 and player."
+    lineup = home_lineup if team == "home" else away_lineup
+    index = slot - 1
+    key = (team, slot)
+    displaced_players = [
+        *[player for (displaced_team, _), stack in substitution_replacements.items() if displaced_team == team for player in stack],
+        *[player for (displaced_team, _), player in libero_replacements.items() if displaced_team == team],
+    ]
+    kind = change.get("kind")
+    if kind == "libero":
+        if lineup[index] == player_id:
+            return f"Lineup change {change_id} is a no-op."
+        if team in active_libero:
+            return f"Lineup change {change_id} would put two liberos on court for {team}."
+        if key in libero_replacements:
+            return f"Lineup change {change_id} replaces an active libero slot."
+        if player_id in displaced_players:
+            return f"Lineup change {change_id} would move a player due to return in another slot."
+        if player_id in lineup:
+            return f"Lineup change {change_id} would place {player_id} in two slots."
+        libero_replacements[key] = lineup[index]
+        active_libero[team] = player_id
+        lineup[index] = player_id
+        return None
+    if kind == "return" and key in libero_replacements:
+        if lineup[index] != player_id or active_libero.get(team) != player_id:
+            return f"Lineup change {change_id} does not match the active libero in slot {slot}."
+        lineup[index] = libero_replacements.pop(key)
+        active_libero.pop(team, None)
+        return None
+    if kind == "return":
+        stack = substitution_replacements.get(key)
+        if not stack or lineup[index] != player_id:
+            return f"Lineup change {change_id} has no matching substitution to return."
+        displaced = stack[-1]
+        if any(current == displaced for slot_index, current in enumerate(lineup) if slot_index != index):
+            return f"Lineup change {change_id} cannot return {displaced} because that player is active in another slot."
+        stack.pop()
+        if not stack:
+            del substitution_replacements[key]
+        lineup[index] = displaced
+        return None
+    if key in libero_replacements:
+        return f"Lineup change {change_id} cannot substitute in a slot with an active libero."
+    if lineup[index] == player_id:
+        return f"Lineup change {change_id} is a no-op."
+    if player_id in lineup:
+        return f"Lineup change {change_id} would place {player_id} in two slots."
+    if player_id in displaced_players:
+        return f"Lineup change {change_id} would move a player due to return in another slot."
+    substitution_replacements.setdefault(key, []).append(lineup[index])
+    lineup[index] = player_id
+    return None

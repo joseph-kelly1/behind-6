@@ -100,7 +100,7 @@ def test_switch_toggles_near_before_the_named_rally():
     assert result["homeScore"] == 2
 
 
-def test_substitution_and_libero_records_do_not_change_occupants_or_rotation():
+def test_legacy_substitution_and_libero_records_stay_inert():
     set_obj = _set(
         [_rally("r1", "home")],
         changes=[
@@ -115,6 +115,54 @@ def test_substitution_and_libero_records_do_not_change_occupants_or_rotation():
     assert result["rows"][0]["homeRotation"] == 1
     assert result["homeScore"] == 1
     assert set_obj["changes"][0]["playerId"] == "h7"
+
+
+def test_versioned_substitution_libero_and_return_apply_before_rally_and_preserve_slots():
+    set_obj = _set(
+        [_rally("r1", "home"), _rally("r2", "away")],
+        changes=[
+            {"id": "sub-1", "rallyId": "r1", "kind": "substitution", "team": "home", "slot": 1, "playerId": "h7", "lineupVersion": 1},
+            {"id": "return-sub", "rallyId": "r2", "kind": "return", "team": "home", "slot": 1, "playerId": "h7", "lineupVersion": 1},
+            {"id": "lib-1", "rallyId": "r2", "kind": "libero", "team": "away", "slot": 5, "playerId": "a7", "lineupVersion": 1},
+            {"id": "return-lib", "rallyId": "r2", "kind": "return", "team": "away", "slot": 5, "playerId": "a7", "lineupVersion": 1},
+        ],
+    )
+    result = walk_set(set_obj)
+    assert result["rows"][0]["homeLineup"][0] == "h7"
+    assert result["rows"][1]["homeLineup"][0] == "h1"
+    assert result["rows"][1]["awayLineup"][4] == "a5"
+    assert result["rows"][0]["homeRotation"] == 1
+    assert result["conflicts"] == []
+    assert set_obj["homeLineup"] == HOME
+
+
+def test_duplicate_or_second_libero_change_is_conflicted_without_corrupting_lineup():
+    set_obj = _set(
+        [_rally("r1", "home"), _rally("r2", "home")],
+        changes=[
+            {"id": "lib-1", "rallyId": "r1", "kind": "libero", "team": "home", "slot": 5, "playerId": "h7", "lineupVersion": 1},
+            {"id": "lib-2", "rallyId": "r2", "kind": "libero", "team": "home", "slot": 6, "playerId": "h8", "lineupVersion": 1},
+        ],
+    )
+    result = walk_set(set_obj)
+    assert result["rows"][0]["homeLineup"][4] == "h7"
+    assert result["rows"][1]["homeLineup"] == result["rows"][0]["homeLineup"]
+    assert any("two liberos" in conflict for conflict in result["conflicts"])
+
+
+def test_libero_can_replace_a_substitute_then_return_to_the_substitute_and_starter():
+    set_obj = _set(
+        [_rally("r1", "home"), _rally("r2", "home"), _rally("r3", "home"), _rally("r4", "home")],
+        changes=[
+            {"id": "sub-1", "rallyId": "r1", "kind": "substitution", "team": "home", "slot": 1, "playerId": "h7", "lineupVersion": 1},
+            {"id": "lib-1", "rallyId": "r2", "kind": "libero", "team": "home", "slot": 1, "playerId": "h8", "lineupVersion": 1},
+            {"id": "return-lib", "rallyId": "r3", "kind": "return", "team": "home", "slot": 1, "playerId": "h8", "lineupVersion": 1},
+            {"id": "return-sub", "rallyId": "r4", "kind": "return", "team": "home", "slot": 1, "playerId": "h7", "lineupVersion": 1},
+        ],
+    )
+    result = walk_set(set_obj)
+    assert [row["homeLineup"][0] for row in result["rows"]] == ["h7", "h8", "h7", "h1"]
+    assert result["conflicts"] == []
 
 
 def test_checkpoint_mismatch_is_reported_and_later_rows_follow_the_book():

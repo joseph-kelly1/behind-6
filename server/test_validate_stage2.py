@@ -82,3 +82,19 @@ def test_invalid_rotation_change_and_contact_fields_are_rejected():
         raise AssertionError("setter slot 0 should fail")
     except ValueError as exc:
         assert "homeSetters" in str(exc)
+
+
+def test_opted_in_lineup_changes_require_valid_team_slot_player_and_rally():
+    project = _project()
+    change = {"id": "sub-new", "rallyId": "r1", "kind": "substitution", "team": "home", "slot": 1, "playerId": "h7", "lineupVersion": 1}
+    project["sets"][0]["changes"] = [change]
+    assert validate_project(project)["sets"][0]["changes"][0]["lineupVersion"] == 1
+    for field, value in (("slot", 7), ("team", "neutral"), ("playerId", "missing"), ("rallyId", "missing")):
+        broken = _project()
+        bad = {**change, field: value}
+        broken["sets"][0]["changes"] = [bad]
+        try:
+            validate_project(broken)
+            raise AssertionError(f"invalid {field} should fail")
+        except ValueError:
+            pass

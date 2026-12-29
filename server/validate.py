@@ -42,8 +42,9 @@ def validate_project(body: object) -> dict:
     if not isinstance(sets, list):
         raise ValueError("Project sets must be a list")
     seen_sets = set()
+    roster_ids = {side: {player["id"] for player in body[side]["players"]} for side in SIDES}
     for item in sets:
-        _set(item, seen_sets)
+        _set(item, seen_sets, roster_ids)
     filters = body.get("filters")
     if not isinstance(filters, list):
         raise ValueError("Project filters must be a list")
@@ -79,7 +80,7 @@ def _team(team: object, label: str) -> None:
             raise ValueError(f"{label} player number must be a string")
 
 
-def _set(item: object, seen_sets: set[str]) -> None:
+def _set(item: object, seen_sets: set[str], roster_ids: dict[str, set[str]]) -> None:
     if not isinstance(item, dict):
         raise ValueError("Each set must be an object")
     set_id = item.get("id")
@@ -115,6 +116,12 @@ def _set(item: object, seen_sets: set[str]) -> None:
             raise ValueError(f"Set {key} must be a list of integers")
         if any(slot < 1 or slot > 6 for slot in setters):
             raise ValueError(f"Set {key} must use slot numbers 1 through 6")
+    rallies = item.get("rallies")
+    if not isinstance(rallies, list):
+        raise ValueError("Set rallies must be a list")
+    seen_rallies = set()
+    for rally in rallies:
+        _rally(rally, seen_rallies)
     if "changes" in item and item.get("changes") is not None:
         changes = item.get("changes")
         if not isinstance(changes, list):
@@ -122,12 +129,17 @@ def _set(item: object, seen_sets: set[str]) -> None:
         seen_changes = set()
         for change in changes:
             _change(change, seen_changes)
-    rallies = item.get("rallies")
-    if not isinstance(rallies, list):
-        raise ValueError("Set rallies must be a list")
-    seen_rallies = set()
-    for rally in rallies:
-        _rally(rally, seen_rallies)
+            if isinstance(change, dict) and type(change.get("lineupVersion")) is int and change.get("lineupVersion") == 1 and change.get("kind") in {"substitution", "libero", "return"}:
+                if change.get("rallyId") not in seen_rallies:
+                    raise ValueError("Lineup change must name a rally in this set")
+                if change.get("team") not in SIDES:
+                    raise ValueError("Lineup change needs a team")
+                if change.get("slot") not in range(1, 7):
+                    raise ValueError("Lineup change slot must be from 1 through 6")
+                if change.get("playerId") is None:
+                    raise ValueError("Lineup change needs a player id")
+                if change["playerId"] not in roster_ids[change["team"]]:
+                    raise ValueError("Lineup change player must be on the named team roster")
 
 
 def _rally(rally: object, seen: set[str]) -> None:
@@ -239,3 +251,6 @@ def _change(change: object, seen: set[str]) -> None:
     if "reason" in change and change.get("reason") is not None:
         if not isinstance(change.get("reason"), str):
             raise ValueError("Change reason must be a string")
+    if "lineupVersion" in change and change.get("lineupVersion") is not None:
+        if type(change.get("lineupVersion")) is not int or change.get("lineupVersion") != 1:
+            raise ValueError("Change lineupVersion must be 1")
