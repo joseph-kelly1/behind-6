@@ -9,13 +9,13 @@ Both tables live in each store's `app.sqlite`.
 - `jobs` holds the kind, input key, parameters, status, progress, attempts, error, result, lease and creator.
 - `reel_library` holds one JSON record per reel: name, video, project revision, clip mode, padding, source ids, digest, time and creator.
 
-Backups include neither table and no reel files.
+Backups include neither table and no reel files. Positions jobs save their tracks and manual entries in `position_tracks` and `position_entries`, which backups do include.
 
 ## Routes
 
 | Route | Access |
 | --- | --- |
-| `POST /api/jobs` | reel: export. suggestions: review and the suggestion switches |
+| `POST /api/jobs` | reel: export. suggestions: review and the suggestion switches. positions: review and the player tracking switch |
 | `GET /api/jobs` | the kinds the caller may use. The newest 50 |
 | `GET /api/jobs/{id}` | the access of the job's kind |
 | `POST /api/jobs/{id}/cancel` | the access of the job's kind. A player can cancel only their own job |
@@ -32,6 +32,7 @@ A job or reel of another club returns 404.
   "before": 2, "after": 1, "name": "..." }
 { "kind": "reel", "rebuildOf": "reel id" }
 { "kind": "suggestions", "videoId": "..." }
+{ "kind": "positions", "setId": "..." }
 ```
 
 `contactId` is required in contact mode and ignored in rally mode. `before` and `after` are seconds from 0 to 10. The defaults are 2 and 1 for rallies and 1 and 1 for contacts. A contact clip needs `before + after` of at least 0.5. The server reads the times from the saved project, so save edits first. Overlapping clips merge.
@@ -39,6 +40,8 @@ A job or reel of another club returns 404.
 `rebuildOf` uses the reel's saved source ids, mode and padding with the current times. It leaves out removed sources and reports the count as `skipped`. It returns 409 when none remain. Rebuild does not rerun the filter.
 
 Suggestion jobs run the local detector only. The result is `{ "intervals": [ { "start", "end" } ] }`. The job does not change the project. Proposal files still go to `POST /api/suggestions`. The web app has no control for suggestion jobs.
+
+A positions job reads the film for each rally that has no current result and saves the tracks. A result is current while the film, the rally times, the camera side, the calibration and the model version are the same. Each rally is saved as it finishes, so a cancelled or failed job keeps them. The result is `{ "tracked", "kept", "skipped": [ { "rallyId", "reason" } ] }`. A finished positions job is never reused. Its routes are in [docs/POSITIONS.md](../docs/POSITIONS.md).
 
 ### Job
 

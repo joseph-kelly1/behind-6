@@ -102,6 +102,7 @@ import { localOrRemoteStats, MatchStatsPanel } from './ui/MatchStatsPanel.tsx'
 import { ruleWarnings } from './domain/rules.ts'
 import { RulesPanel, RuleWarnings } from './ui/RulesPanel.tsx'
 import { SkillEditor } from './ui/SkillEditor.tsx'
+import { PositionsPanel } from './ui/PositionsPanel.tsx'
 import { TrackingPanel } from './ui/TrackingPanel.tsx'
 import { ProviderPanel } from './ui/ProviderPanel.tsx'
 import { SeasonPanel } from './ui/SeasonPanel.tsx'
@@ -1943,6 +1944,9 @@ export default function App() {
         </section>
       ) : null}
 
+      {view === 'tracking' && source === 'api' && canEdit ? (
+        <PositionsPanel key={currentSet.id} project={project} currentSet={currentSet} dirty={dirty} />
+      ) : null}
       {view === 'tracking' && source === 'api' && canEdit ? (
         <TrackingPanel session={session} project={project} currentSet={currentSet} dirty={dirty} onProject={adoptServerProject} />
       ) : null}

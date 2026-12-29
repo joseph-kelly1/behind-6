@@ -11,6 +11,7 @@ from pathlib import Path
 
 from server.footage import checked_footage, pending_deletions, replace_footage
 from server.ids import is_safe_id, new_id
+from server.positions import checked_positions, replace_positions
 from server.proposals import checked_proposals, replace_proposals
 from server.store import ConflictError, Store
 from server.transfer_archive import (
@@ -46,6 +47,12 @@ def restore_backup(store: Store, archive_path: Path, revision: int) -> dict:
             checked_proposals(proposals)
         except ValueError as exc:
             raise ArchiveError(str(exc)) from exc
+    positions = parsed["positions"]
+    if positions is not None:
+        try:
+            checked_positions(positions)
+        except ValueError as exc:
+            raise ArchiveError(str(exc)) from exc
     footage = parsed["footage"]
     if footage is not None:
         try:
@@ -73,10 +80,12 @@ def restore_backup(store: Store, archive_path: Path, revision: int) -> dict:
                 }
             )
         _commit_media(store, staged_media, id_map, films)
-        # Older backups have no suggestions or footage records, so the ones already here stay.
+        # Older backups have no suggestions, positions or footage records, so the ones already here stay.
         def also(conn, _saved):
             if proposals is not None:
                 replace_proposals(conn, proposals)
+            if positions is not None:
+                replace_positions(conn, positions, id_map)
             if footage is not None:
                 replace_footage(conn, footage, id_map)
 
