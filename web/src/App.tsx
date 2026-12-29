@@ -184,6 +184,8 @@ export default function App() {
   const saveGeneration = useRef(0)
   const pendingSeek = useRef<number | null>(null)
   const sessionRef = useRef<Session>(LOCAL_SESSION)
+  const dirtyRef = useRef(false)
+  dirtyRef.current = dirty
   projectRef.current = project
   sourceRef.current = source
   timesRef.current = timesByVideo
@@ -626,10 +628,15 @@ export default function App() {
 
   // The server already saved this revision, so local undo must not step back past it.
   function adoptServerProject(saved: Project) {
+    setUndo([])
+    // An edit made while the request was running is not saved yet. Let the coach choose.
+    if (dirtyRef.current) {
+      setConflict(saved)
+      return
+    }
     saveGeneration.current += 1
     revisionRef.current = saved.revision
     setProject(saved)
-    setUndo([])
     setDirty(false)
     setSaveNote(`Saved revision ${saved.revision}`)
   }
