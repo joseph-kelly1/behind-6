@@ -76,6 +76,24 @@ def match_stats(
     return result
 
 
+def rally_counts(project: dict, set_obj: dict):
+    """Yield (rally, pre rally state, player rows, team rows) for each scored rally.
+
+    Each rally goes into fresh rows through the counters match_stats uses, so a
+    caller can sum any counter and still know which rallies contributed.
+    """
+    _walked, rows = _pre_rally(set_obj, project)
+    by_id = {row.get("rallyId"): row for row in rows}
+    for rally in set_obj.get("rallies") or []:
+        winner = rally.get("winner")
+        if not rally.get("confirmed") or winner not in ("home", "away"):
+            continue
+        state = by_id.get(rally.get("id")) or {}
+        bucket = _fresh_bucket({})
+        _score_rally(rally, state, winner, bucket["players"], bucket["teams"])
+        yield rally, state, bucket["players"], bucket["teams"]
+
+
 def _selected_rotation(rotation: int | None) -> int | None:
     if rotation is None:
         return None

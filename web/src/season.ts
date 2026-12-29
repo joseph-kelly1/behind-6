@@ -24,6 +24,7 @@ export type SeasonReport = {
   players: SeasonPlayer[]
   totals: { homeWins: number; awayWins: number; sets: number; homePoints: number; awayPoints: number }
   matchCount: number
+  rubricVersions?: string[]
 }
 export type SeasonState = { tournaments: Array<{ name: string; report: SeasonReport }>; report: SeasonReport; matchCount: number }
 export type SeasonBundle = { format: 'behind6-season'; version: 1; entries: unknown[]; aliases: Record<string, string> }

@@ -393,6 +393,9 @@ label.field {
   min-width: 720px;
 }
 
+.season-measures td { white-space: nowrap; }
+.season-measures .court-svg { max-width: 720px; }
+
 .season-link-row {
   display: grid;
   grid-template-columns: minmax(12rem, 1fr) minmax(14rem, 1fr);
