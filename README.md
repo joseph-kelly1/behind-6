@@ -98,4 +98,4 @@ See the [implementation plan](docs/IMPLEMENTATION.md) for the roadmap and source
 
 ## License
 
-Behind 6 uses the [MIT license](LICENSE). The [ball model](starter/fast.LICENSE), [Clip Maker](starter/clip_maker/LICENSE) and [Volleyball Analysis](starter/vball/LICENSE) retain their original MIT notices.
+Behind 6 uses the [MIT license](LICENSE). The [ball model](starter/fast.LICENSE), [Clip Maker](starter/clip_maker/LICENSE) and [Volleyball Analysis](starter/vball/LICENSE) retain their original MIT notices. The [source inventory](docs/THIRD-PARTY.md) lists the pinned revisions, local edits and model checksum.
