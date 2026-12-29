@@ -82,3 +82,38 @@ test('a reviewer calibrates, places a point, edits the corners and recomputes', 
   await waitForVideo(page)
   await expect(page.getByRole('region', { name: 'Court calibration' })).toContainText('version 2')
 })
+
+// Real club film at half size. The near end line is behind the camera.
+const LINE_CLICKS: Array<[number, number]> = [
+  [2, 394.4], [160, 344.35],
+  [743.35, 325], [940, 386.27],
+  [150, 379.5], [850, 379.5],
+  [250, 333.5], [700, 333.5],
+]
+
+test('a reviewer calibrates from court lines when the near corners are off screen', async ({ page, request }) => {
+  await openApp(page)
+  await waitForVideo(page)
+  const panel = page.getByRole('region', { name: 'Court calibration' })
+
+  await page.locator('.rally-list button').first().click()
+  await panel.getByRole('button', { name: 'Mark court lines' }).click()
+  await clickFilm(page, [500, 100])
+  await panel.getByRole('button', { name: 'Undo last click' }).click()
+  for (const pixel of LINE_CLICKS) await clickFilm(page, pixel)
+  await expect(panel).toContainText('version 1')
+  await expect(panel).toContainText('You cannot drag corners')
+  await expect(page.locator('[data-line="net line"]')).toBeAttached()
+  await expect(page.locator('[data-line="near end line"]')).toHaveCount(0)
+  await page.screenshot({ path: process.env.B6_LINES_SHOT ?? test.info().outputPath('lines.png') })
+
+  await panel.getByRole('button', { name: 'Click origin on video' }).click()
+  await clickFilm(page, [480, 379.5])
+  await waitForSaved(page)
+  const saved = (await getProject(request)).sets[0]!
+  expect(saved.rallies[0]!.contacts[0]!.origin!.y).toBeCloseTo(6, 1)
+
+  await page.reload()
+  await waitForVideo(page)
+  await expect(page.getByRole('region', { name: 'Court calibration' })).toContainText('version 1')
+})

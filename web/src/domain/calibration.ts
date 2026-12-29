@@ -1,12 +1,15 @@
 import { newId } from '../ids.ts'
 import type { Calibration, Contact, MatchSet, Point, PointSource, Skill } from '../schema.ts'
-import { APP_CORNERS, applyHomography, homography } from './court.ts'
+import { APP_CORNERS, COURT_WIDTH, applyHomography, homography } from './court.ts'
 import { updateContact } from './project.ts'
 
 export type Pixel = [number, number]
 export type Endpoint = 'origin' | 'end'
 export type PointType = PointSource['pointType']
 export type Size = { width: number; height: number }
+export type ReferencePoint = { pixel: Pixel; court: Point }
+/** A saved camera map. It holds `corners` or `points`, never both. Bare corners are accepted too. */
+export type CameraMap = Pixel[] | { corners?: Pixel[] | null; points?: ReferencePoint[] | null }
 
 export const CORNER_NAMES = ['near left', 'near right', 'far right', 'far left']
 
@@ -19,6 +22,9 @@ export const COURT_LINES: Array<{ name: string; from: Point; to: Point }> = [
   { name: 'far attack line', from: { x: 0, y: 12 }, to: { x: 9, y: 12 } },
   { name: 'far end line', from: { x: 0, y: 18 }, to: { x: 9, y: 18 } },
 ]
+
+/** The lines across the court that a reviewer may click. */
+export const CROSS_LINES = COURT_LINES.slice(2).map((line) => ({ name: line.name, y: line.from.y }))
 
 /** Line intersections that are not one of the four marked corners. */
 export const INTERSECTIONS: Array<{ name: string; court: Point }> = [
@@ -67,36 +73,171 @@ export function cornersProblem(corners: Array<[number, number]>): string | null 
   return null
 }
 
+/** The same rule as server/calibration.py. */
+export function mapProblem(map: CameraMap): string | null {
+  if (Array.isArray(map)) return cornersProblem(map)
+  const { corners, points } = map
+  if ((corners == null) === (points == null)) return 'Calibration needs corners or reference points, not both'
+  if (corners != null) return cornersProblem(corners)
+  const [first, second, third, fourth] = points!
+  const near = first?.court.y
+  const far = third?.court.y
+  const rectangle =
+    points!.length === 4 &&
+    CROSS_LINES.some((line) => line.y === near) &&
+    CROSS_LINES.some((line) => line.y === far) &&
+    near! < far! &&
+    [[0, near], [COURT_WIDTH, near], [COURT_WIDTH, far], [0, far]].every(
+      ([x, y], index) => [first, second, third, fourth][index]!.court.x === x && [first, second, third, fourth][index]!.court.y === y,
+    )
+  if (!rectangle) return 'Calibration reference points must be where two sidelines cross two court lines'
+  return cornersProblem(points!.map((point) => point.pixel))
+}
+
+/** The four pixels of a map and the court position of each. */
+function references(map: CameraMap): { pixels: Pixel[]; court: Pixel[] } {
+  if (Array.isArray(map)) return { pixels: map, court: APP_CORNERS }
+  if (map.points) {
+    return { pixels: map.points.map((p) => p.pixel), court: map.points.map((p) => [p.court.x, p.court.y]) }
+  }
+  return { pixels: map.corners ?? [], court: APP_CORNERS }
+}
+
+const middle = (points: Pixel[]): Pixel => [
+  points.reduce((sum, point) => sum + point[0], 0) / points.length,
+  points.reduce((sum, point) => sum + point[1], 0) / points.length,
+]
+
+/** The court to film matrix, and the depth of a court position. Depth is 1 among the reference points and 0 or less behind the camera. */
+function projection(from: Pixel[], to: Pixel[]) {
+  const matrix = homography(from, to)
+  const w = ([x, y]: Pixel) => matrix[2][0] * x + matrix[2][1] * y + matrix[2][2]
+  const reference = w(middle(from))
+  return { matrix, depth: (point: Pixel) => w(point) / reference }
+}
+
 /** Floor position in court metres, or null for a pixel at or above the floor's horizon. */
-export function courtPoint(corners: Array<[number, number]>, pixel: Pixel): Point | null {
-  if (cornersProblem(corners)) return null
-  const matrix = homography(corners, APP_CORNERS)
-  const depth = ([x, y]: Pixel) => matrix[2][0] * x + matrix[2][1] * y + matrix[2][2]
-  const middle: Pixel = [
-    corners.reduce((sum, corner) => sum + corner[0], 0) / 4,
-    corners.reduce((sum, corner) => sum + corner[1], 0) / 4,
-  ]
-  if (depth(pixel) * depth(middle) <= 1e-12) return null
+export function courtPoint(map: CameraMap, pixel: Pixel): Point | null {
+  if (mapProblem(map)) return null
+  const { pixels, court } = references(map)
+  const { matrix, depth } = projection(pixels, court)
+  if (depth(pixel) <= 1e-9) return null
   return applyHomography(matrix, pixel)
 }
 
-export function imagePoint(corners: Array<[number, number]>, court: Point): Pixel {
-  const mapped = applyHomography(homography(APP_CORNERS, corners), [court.x, court.y])
+export function imagePoint(map: CameraMap, court: Point): Pixel {
+  const known = references(map)
+  const mapped = applyHomography(homography(known.court, known.pixels), [court.x, court.y])
   return [mapped.x, mapped.y]
 }
 
-export function checkError(corners: Array<[number, number]>, check: { pixel: Pixel; court: Point }) {
-  const expected = imagePoint(corners, check.court)
-  const mapped = courtPoint(corners, check.pixel)
+/** A court line on the film, cut off where it goes behind the camera. Null if all of it is behind. */
+export function imageLine(map: CameraMap, from: Point, to: Point): [Pixel, Pixel] | null {
+  const known = references(map)
+  const { matrix, depth } = projection(known.court, known.pixels)
+  const ends: Pixel[] = [[from.x, from.y], [to.x, to.y]]
+  const depths = ends.map(depth)
+  const limit = 0.02
+  if (depths.every((value) => value < limit)) return null
+  return ends.map((end, index) => {
+    const own = depths[index]!
+    const other = depths[1 - index]!
+    const share = own < limit ? (limit - own) / (other - own) : 0
+    const mapped = applyHomography(matrix, [
+      end[0] + (ends[1 - index]![0] - end[0]) * share,
+      end[1] + (ends[1 - index]![1] - end[1]) * share,
+    ])
+    return [mapped.x, mapped.y]
+  }) as [Pixel, Pixel]
+}
+
+export function checkError(map: CameraMap, check: { pixel: Pixel; court: Point }) {
+  const expected = imagePoint(map, check.court)
+  const mapped = courtPoint(map, check.pixel)
   return {
     pixels: Math.hypot(check.pixel[0] - expected[0], check.pixel[1] - expected[1]),
     metres: mapped ? Math.hypot(mapped.x - check.court.x, mapped.y - check.court.y) : null,
   }
 }
 
+export type LinePicks = [Pixel, Pixel]
+
+/** Where the line through one pair of clicks meets the line through another. Null if they are parallel. */
+function intersect([a, b]: LinePicks, [c, d]: LinePicks): Pixel | null {
+  const first = [b[0] - a[0], b[1] - a[1]] as const
+  const second = [d[0] - c[0], d[1] - c[1]] as const
+  const cross = first[0] * second[1] - first[1] * second[0]
+  if (Math.abs(cross) <= 0.02 * Math.hypot(...first) * Math.hypot(...second)) return null
+  const share = ((c[0] - a[0]) * second[1] - (c[1] - a[1]) * second[0]) / cross
+  return [a[0] + first[0] * share, a[1] + first[1] * share]
+}
+
+/**
+ * Builds a camera map from two clicks on each sideline and on two cross lines. It gives the four
+ * full court corners when they can be stored. It gives the four line intersections when a corner is
+ * behind the camera or very far outside the picture. Throws a message the user can act on.
+ */
+export function mapFromLines(input: {
+  left: LinePicks
+  right: LinePicks
+  cross: Array<{ y: number; picks: LinePicks }>
+  size: Size
+}): { corners: Pixel[] } | { points: ReferencePoint[] } {
+  const [near, far] = [...input.cross].sort((a, b) => a.y - b.y)
+  if (!near || !far || near.y === far.y) throw new Error('Choose two different court lines')
+  const name = (y: number) => CROSS_LINES.find((line) => line.y === y)?.name ?? 'court line'
+  const picked: Array<[string, LinePicks]> = [
+    ['left sideline', input.left],
+    ['right sideline', input.right],
+    [name(near.y), near.picks],
+    [name(far.y), far.picks],
+  ]
+  for (const [line, [a, b]] of picked) {
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 10) {
+      throw new Error(`The two clicks on the ${line} are too close. Click two points far apart`)
+    }
+  }
+  const round = (value: number) => Math.round(value * 100) / 100
+  const cross = (side: LinePicks, picks: LinePicks): Pixel => {
+    const at = intersect(side, picks)
+    if (!at) throw new Error('A court line runs parallel to a sideline. Check the clicks on each line')
+    return [round(at[0]), round(at[1])]
+  }
+  const points: ReferencePoint[] = [
+    { court: { x: 0, y: near.y }, pixel: cross(input.left, near.picks) },
+    { court: { x: COURT_WIDTH, y: near.y }, pixel: cross(input.right, near.picks) },
+    { court: { x: COURT_WIDTH, y: far.y }, pixel: cross(input.right, far.picks) },
+    { court: { x: 0, y: far.y }, pixel: cross(input.left, far.picks) },
+  ]
+  const [nearLeft, nearRight, farRight, farLeft] = points.map((point) => point.pixel) as [Pixel, Pixel, Pixel, Pixel]
+  if (nearLeft[0] >= nearRight[0] || farLeft[0] >= farRight[0]) {
+    throw new Error('The left sideline must be left of the right sideline. Check which line you clicked')
+  }
+  if (nearLeft[1] + nearRight[1] <= farLeft[1] + farRight[1]) {
+    throw new Error(`The ${name(near.y)} must appear below the ${name(far.y)}. Near means nearer to the camera`)
+  }
+  if (mapProblem({ points })) throw new Error('Those lines do not form a court. Check the clicks on each line')
+
+  const known = references({ points })
+  const { depth } = projection(known.court, known.pixels)
+  const behind = (corner: Pixel) => depth(corner) <= 0.02
+  if (APP_CORNERS.slice(2).some(behind)) {
+    throw new Error('Those lines put the far end of the court behind the camera. Check the clicks on each line')
+  }
+  if (APP_CORNERS.some(behind)) return { points }
+  const corners = APP_CORNERS.map(([x, y]): Pixel => {
+    const [u, v] = imagePoint({ points }, { x, y })
+    return [round(u), round(v)]
+  })
+  // A corner this far out is nearly behind the camera. Its pixel numbers would lose precision.
+  const reach = 10 * Math.max(input.size.width, input.size.height)
+  const usable = corners.every((corner) => corner.every((value) => Math.abs(value) <= reach))
+  return usable && !cornersProblem(corners) ? { corners } : { points }
+}
+
 /** Average over the check points. Null without check points: there is nothing measured. */
-export function alignmentError(calibration: Pick<Calibration, 'corners' | 'checks'>): Calibration['error'] {
-  const errors = (calibration.checks ?? []).map((check) => checkError(calibration.corners, check))
+export function alignmentError(calibration: Pick<Calibration, 'corners' | 'points' | 'checks'>): Calibration['error'] {
+  const errors = (calibration.checks ?? []).map((check) => checkError(calibration, check))
   const measured = errors.filter((item): item is { pixels: number; metres: number } => item.metres !== null)
   if (measured.length === 0) return null
   return {
@@ -145,31 +286,40 @@ export function syncReview(set: MatchSet): MatchSet {
   }
 }
 
-/** Adds or replaces one calibration. A change of corners or film size raises the version. */
+/** Adds or replaces one calibration. A change of its map or film size raises the version. */
 export function saveCalibration(
   set: MatchSet,
-  input: { id?: string; start: number; corners: Array<[number, number]>; size: Size; checks?: Calibration['checks'] },
+  input: {
+    id?: string
+    start: number
+    corners?: Pixel[] | null
+    points?: ReferencePoint[] | null
+    size: Size
+    checks?: Calibration['checks']
+  },
 ): MatchSet {
-  const problem = cornersProblem(input.corners)
+  const map = input.points ? { points: input.points, corners: input.corners } : { corners: input.corners }
+  const problem = mapProblem(map)
   if (problem) throw new Error(problem)
   const previous = (set.calibrations ?? []).find((item) => item.id === input.id)
   const moved =
     previous &&
-    (JSON.stringify(previous.corners) !== JSON.stringify(input.corners) ||
+    (JSON.stringify([previous.corners, previous.points]) !== JSON.stringify([input.corners, input.points]) ||
       previous.width !== input.size.width ||
       previous.height !== input.size.height)
   const sameFilm = previous && previous.width === input.size.width && previous.height === input.size.height
   const checks = input.checks ?? (sameFilm ? previous.checks : []) ?? []
+  const { corners: _corners, points: _points, ...kept } = previous ?? {}
   const next: Calibration = {
-    ...previous,
+    ...kept,
     id: previous?.id ?? newId(),
     start: input.start,
-    corners: input.corners,
+    ...(input.points ? { points: input.points } : { corners: input.corners! }),
     width: input.size.width,
     height: input.size.height,
     version: previous ? previous.version + (moved ? 1 : 0) : 1,
     checks,
-    error: alignmentError({ corners: input.corners, checks }),
+    error: alignmentError({ ...map, checks }),
   }
   const others = (set.calibrations ?? []).filter((item) => item.id !== next.id)
   return syncReview({ ...set, calibrations: [...others, next].sort((a, b) => a.start - b.start) })
@@ -240,7 +390,7 @@ export function videoClickPatch(input: {
     review: 'placed',
   }
   if (pointType === 'ball') return { ballSource: source }
-  const point = courtPoint(calibration.corners, pixel)
+  const point = courtPoint(calibration, pixel)
   return point ? floorPatch(endpoint, point, source) : null
 }
 

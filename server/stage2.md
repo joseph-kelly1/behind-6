@@ -153,7 +153,8 @@ A set can carry `calibrations?: Calibration[]`. Each one applies from `start` se
 {
   id: string,
   start: number,
-  corners: [[x, y], [x, y], [x, y], [x, y]],
+  corners?: [[x, y], [x, y], [x, y], [x, y]],
+  points?: [{ pixel: [x, y], court: {x, y} }, x4],
   width: number,
   height: number,
   version: number,
@@ -163,9 +164,30 @@ A set can carry `calibrations?: Calibration[]`. Each one applies from `start` se
 }
 ```
 
-Corners are source film pixels in near left, near right, far right, far left order. They map to (0, 0), (9, 0), (9, 18) and (0, 18). `width` and `height` are the film's picture size. `error` is the average over the check points and is null without them. `version` rises when the corners or picture size change.
+Each calibration holds `corners` or `points`, never both. Both use source film pixels, and `width` and `height` are the film's picture size. A pixel may be outside the picture.
 
-The server rejects repeated corners, three corners in a line, corners out of order, numbers that are not finite, duplicate calibration ids in a set and a start time outside the film.
+`corners` are in near left, near right, far right, far left order. They map to (0, 0), (9, 0), (9, 18) and (0, 18). "Mark four corners" saves this form. "Mark court lines" saves it too when it can.
+
+`points` are saved when a corner is behind the camera or more than ten picture widths out. They are where the two sidelines cross two court lines. `court` is in metres, in the order (0, a), (9, a), (9, b), (0, b), with a < b taken from 0, 6, 9, 12 and 18.
+
+Either form gives four pixels and four court positions, so one homography reads both:
+
+```python
+if "points" in calibration:
+    pixels = [p["pixel"] for p in calibration["points"]]
+    court = [(p["court"]["x"], p["court"]["y"]) for p in calibration["points"]]
+else:
+    pixels = calibration["corners"]
+    court = [(0, 0), (9, 0), (9, 18), (0, 18)]
+# H maps a film pixel to court metres.
+H = cv2.getPerspectiveTransform(np.float32(pixels), np.float32(court))
+```
+
+A pixel is on the floor when its homogeneous `w` under `H` has the same sign as the `w` of the mean of the four `pixels`.
+
+`error` is the average over the check points and is null without them. `version` rises when the corners, points or picture size change.
+
+The server applies the same quadrilateral rule to the four pixels of either form. It rejects repeated pixels, three in a line, pixels out of order, numbers that are not finite, duplicate calibration ids in a set and a start time outside the film.
 
 Relinking a set to other film keeps its calibrations and sets `earlierFilm: true` on them. The app does not use a marked calibration for the court lines or for placing points, and saved video points read `needsReview`. The reviewer confirms them all with one button, which suits a relink of the same film, or removes them. A calibration stays marked when the new picture size differs or it starts after the new film ends. The server accepts any start time on a marked calibration, so a shorter film never blocks a save.
 
