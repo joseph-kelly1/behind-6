@@ -5,7 +5,7 @@ from fractions import Fraction
 import av
 import numpy as np
 
-from vision.observe import observe
+from vision.observe import load_project_lineup, observe
 from vision.tracking import normalize_fixture
 
 
@@ -151,3 +151,13 @@ def test_named_rally_selects_its_active_lineup_and_rejects_unknown_id():
     import pytest
     with pytest.raises(ValueError, match="unknown rally id"):
         load_project_lineup(project, "s1", "home", "r99")
+
+
+def test_a_blank_number_is_no_jersey_for_the_lineup():
+    project = {
+        "home": {"players": [{"id": "p1", "name": "Sam", "number": ""}, {"id": "p2", "name": "Ari", "number": "  "},
+                             {"id": "p3", "name": "Bo", "number": "4"}]},
+        "sets": [{"id": "s1", "homeLineup": ["p1", "p2", "p3"]}],
+    }
+    _, lineup = load_project_lineup(project, "s1", "home")
+    assert lineup == [{"id": "p1", "jersey": None}, {"id": "p2", "jersey": None}, {"id": "p3", "jersey": "4"}]

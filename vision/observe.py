@@ -37,8 +37,14 @@ def load_project_lineup(project: dict, set_id: str, side: str,
     players = [players_by_id[player_id] for player_id in ids if player_id in players_by_id]
     if len(players) != len(ids):
         raise ValueError("selected lineup contains a player missing from the project team")
-    lineup = [{"id": p["id"], "jersey": str(p.get("number")) if p.get("number") is not None else None} for p in players]
+    lineup = [{"id": p["id"], "jersey": _jersey_number(p.get("number"))} for p in players]
     return players, lineup
+
+
+def _jersey_number(number) -> str | None:
+    """A blank number means a plain shirt, so the player has no jersey to match."""
+    text = "" if number is None else str(number).strip()
+    return text or None
 
 
 def _read_csv(path: Path, required: set[str]) -> list[dict]:

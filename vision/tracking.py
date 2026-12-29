@@ -103,6 +103,11 @@ def _center(box):
     return ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
 
 
+def _has_jersey(value) -> bool:
+    """A blank jersey is a plain shirt. It never matches a reading or a lineup entry."""
+    return value is not None and str(value).strip() != ""
+
+
 def track_players(fixture: dict, max_distance: float = 110.0, jersey_enabled: bool = True) -> dict:
     """Greedy nearest-neighbor association with short-lived tracks and jersey voting."""
     active: dict[int, dict] = {}
@@ -143,7 +148,7 @@ def track_players(fixture: dict, max_distance: float = 110.0, jersey_enabled: bo
             track = tracks[track_id]
             track["observations"].append({"frame": frame_index, "time": frame["time"], "center": [cx, cy]})
             jersey = detection.get("jersey") if jersey_enabled else None
-            if jersey is not None and detection.get("jerseyConfidence", 0) >= 0.35:
+            if _has_jersey(jersey) and detection.get("jerseyConfidence", 0) >= 0.35:
                 track["votes"][str(jersey)] += detection.get("jerseyConfidence", 0)
             if detection.get("truthPlayerId") is not None:
                 track["truth"][str(detection["truthPlayerId"])] += 1
@@ -152,7 +157,7 @@ def track_players(fixture: dict, max_distance: float = 110.0, jersey_enabled: bo
         active = new_active
     jersey_members: dict[str, list] = {}
     for item in fixture["lineup"]:
-        if item.get("jersey") is not None:
+        if _has_jersey(item.get("jersey")):
             jersey_members.setdefault(str(item["jersey"]), []).append(item.get("id"))
     lineup_by_jersey = {jersey: member_ids[0] for jersey, member_ids in jersey_members.items() if len(member_ids) == 1}
     lineup_numbers = set(lineup_by_jersey)
